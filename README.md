@@ -30,6 +30,12 @@ Apply remains a user action and retains camera/component visibility. Shared inst
 a host-neutral capability contract; installed guides map it to each host.
 Native qualification of the revised instructions remains separate work.
 
+Setup improvements add read-only environment/workflow diagnostics, Python 3.10
+combined-failure compatibility, a concise canonical skill router, clean release
+tooling and bounded native-acceptance gates. They do not update existing
+installed runtimes or turn historical/automated evidence into a new native
+host/model qualification. Failed and blocked native outcomes remain explicit.
+
 The printed-nut follow-up adds a reusable 64-bit internal-thread cutter,
 clearance/pitch export regressions, actionable STL failure facts and bounded
 diagnosis/resume guidance. Earlier OpenCode trial repairs are retained.
@@ -357,5 +363,10 @@ release tool for a read-only version/modification/proposed-change report;
 it never applies changes or overwrites customized projects.
 See [release checks](cad-design/references/release-checks.md).
 
-These are installer/packaging checks, not native-agent or physical-fit tests.
+Packaging/geometry checks are not native-agent or physical-fit acceptance.
+[Native scenarios and release gates](cad-design/references/native-acceptance.md)
+record bounded host/model runs and retain failed attempts, separating behavior,
+geometry, native execution, recovery and user Apply. Without suitable native
+evidence, the native gate exits nonzero with explicit unverified/blocked
+outcomes; mocks and automated installs cannot pass it.
 With runtime dependencies, use `cad-design\README.md` for CAD suites.

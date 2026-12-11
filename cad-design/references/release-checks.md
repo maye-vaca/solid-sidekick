@@ -16,7 +16,7 @@ must be individually reviewed and added. Inventory refresh rehashes existing
 entries and explicit additions only, writing only the root inventory:
 
 ```powershell
-python tools\release.py inventory --root . --include tools/release.py --include tests/test_release_tools.py --include cad-design/references/release-checks.md
+python tools\release.py inventory --root . --include tools/release.py --include tools/native_acceptance.py --include tests/test_release_tools.py --include tests/test_native_acceptance.py --include cad-design/references/release-checks.md --include cad-design/references/native-acceptance.md
 ```
 
 Inventory entry names use portable `/` separators, even on Windows; command
@@ -67,3 +67,14 @@ observations, not authenticated provenance. Untracked skill files are preserved.
 The receipt itself would need separately approved regeneration after migration;
 the preview never pretends that has happened. Use a fresh workspace for actual
 installation, and review/back up customizations before any separate migration.
+
+## Native release gate
+
+```powershell
+python tools\native_acceptance.py gate --package .release\candidate --output .release\qualification-unverified.json
+```
+
+With no imported runs this writes a persistent blocked report and exits 2.
+Do not overwrite historical `qualification.json` or use package-test success
+as native qualification. See [native acceptance](native-acceptance.md) for
+operator runs and an exact candidate/host/model scoped gate.
