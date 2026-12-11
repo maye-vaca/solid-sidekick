@@ -278,6 +278,15 @@ the default viewer.
 design. Use its generated README for rebuild commands. Its qualification and
 timings are historical evidence, not fresh execution on your machine.
 
+In a newly scaffolded project, run `python -m cadkit doctor --json` to inspect
+the interpreter, dependency/browser availability and runtime identity, and
+`python -m cadkit status --json` for revision identity, qualification freshness,
+recorded blockers and supported next commands. Both are read-only and can run
+without geometry dependencies. They do not install anything, launch a browser,
+detect unrecorded natural-language ambiguity or approve a design. Geometry
+smoke checks and native host/model acceptance remain separate explicit steps.
+See [environment diagnostics and tested baselines](cad-design/references/environment-doctor.md)
+and [workflow status/error codes](cad-design/references/workflow-status.md#read-only-orientation).
 The Python minimum remains 3.10; secondary cleanup/telemetry errors no longer
 depend on Python 3.11 exception notes to preserve the primary failure.
 

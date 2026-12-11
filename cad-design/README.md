@@ -19,6 +19,14 @@ Local, remote and manual execution requests require separate capability checks.
 See [host capabilities](references/host-capabilities.md).
 See [the operating model](references/operating-model.md).
 
+New projects also provide read-only `python -m cadkit doctor --json` and
+`python -m cadkit status --json`. They inspect the environment and recorded
+workflow state without installing dependencies, building geometry or launching
+a browser. Neither command establishes native-agent acceptance or infers
+unrecorded design decisions.
+See [environment doctor/baselines](references/environment-doctor.md) and
+[workflow status](references/workflow-status.md#read-only-orientation).
+
 ## What is inside
 
 - [SKILL.md](SKILL.md): triggers, workflow, modeling/review gates and handoff rules.
