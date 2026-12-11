@@ -104,6 +104,56 @@ Model metadata and assumptions remain in keyboard-operable disclosures.
 These controls and source/DOM checks are accessibility improvements, not a
 claim of WCAG conformance or screen-reader/assistive-technology certification.
 
+Each review view also has **Inspect mesh (approximate)**. Enable mesh picking,
+then click/tap a visible triangle to read point A's world XYZ coordinates in mm;
+pick B for the straight-line distance. A third successful pick starts a new pair.
+Arrow keys move a crosshair and Enter (or **Pick at crosshair**) picks there.
+Escape exits picking. While picking, primary dragging does not orbit or select;
+disable picking for normal orbit, or use the existing camera controls.
+Shift/right-drag still pans. Misses leave measurements unchanged.
+**Clear measurements** clears only the picked points.
+
+These are approximate measurements of the exported float32 triangle mesh,
+not sourced/nominal dimensions, exact CAD geometry, minimum clearances or fit
+verification. Markers are overlays and may appear through other surfaces.
+Hidden components cannot be picked; their existing readouts are marked hidden
+and their markers are suppressed. Measurements stay local to each displayed
+revision/view and are not synchronized as camera or selection state. Staging
+an update and toggling comparison preserve them; explicit Apply or reloading
+the page resets them, so old points cannot label a newer mesh.
+
+**Mesh section**, in the same inspection disclosure, intersects the visible
+triangles with a world-axis plane. Choose its normal X/Y/Z and world offset in
+mm, then **Update section**. Changing the normal starts at that axis's model
+midpoint. The resulting lines overlay the unchanged 3D model and appear in a
+separate fitted 2D profile; named world-coordinate ranges and spans remain
+approximate mesh measurements, not sourced dimensions. No camera preset,
+selection, visibility or model cut is applied. Hidden geometry is excluded.
+Invalid offsets retain the last valid section with an explicit error; an
+empty intersection is reported instead of reusing an old contour.
+Coplanar triangles are omitted and counted, with the plane tolerance shown.
+The profile does not establish closed loops, area, watertightness or an exact
+CAD section. Like picked points, sections are per-view inspection state:
+staging and comparison toggles retain them; Apply/reload resets them.
+
+**Approximate visual highlighting** is a separate, opt-in visual aid. It compares
+the already checked current/prior packets, matching triangles within the same
+physical instance ID (or legacy component name), regardless of vertex order,
+at the displayed coordinate tolerance. Amber marks unmatched current triangles;
+magenta marks unmatched prior triangles when **Compare revisions** is visible.
+Visibility, camera, selection and pending revisions are not changed. The
+existing WebGL renderer redraws those mesh triangles; no replacement renderer,
+new packet fields, external assets or guardrails-summary integration is needed.
+
+This is not a Boolean shape difference or semantic feature-change evidence.
+Remeshing and component-ID changes can highlight unchanged shape. Coordinate
+matches within tolerance do not prove exact geometry or preservation.
+Colors/materials, sourced dimensions and declared preservation scopes are not
+comparison inputs. Counts describe unmatched triangles, including hidden ones;
+hidden components stay hidden. Staging and comparison toggles retain the
+displayed revision pair's highlighting; Apply/reload turns it off and discards
+its cached result rather than reusing old face indices on new geometry.
+
 In the same panel use **Load newer review** with the newer `review-state.json`.
 The packet and brief hashes are checked before staging an update. **Apply newer
 revision** preserves world-space camera and matching visibility; it defers while

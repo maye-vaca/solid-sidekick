@@ -298,7 +298,7 @@ class ReviewTests(unittest.TestCase):
                 current.locator("#assumptions-section > summary").click()
                 current.wait_for_function("!document.getElementById('assumptions-section').open")
                 page.locator("#apply").click()
-                current.wait_for_function("initialized && model.assumptions[0].startsWith('Current')")
+                current.wait_for_function("typeof initialized!=='undefined' && initialized && model.assumptions[0].startsWith('Current')")
                 self.assertFalse(current.locator("#assumptions-section").evaluate("e=>e.open"))
                 self.assertEqual(page.evaluate("cadReview.getState().revision.id"), "next")
                 self.assertIsNone(page.evaluate("cadReview.getState().pending"))
@@ -360,6 +360,391 @@ class ReviewTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "hash mismatch"):
                 fixture(revised).export(root / "bad", previous_output=before)
             self.assertFalse((root / "bad" / "manifest.json").exists())
+
+    @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for mesh inspection checks")
+    def test_mesh_picking_distance_visibility_and_revision_isolation(self):
+        from playwright.sync_api import sync_playwright
+
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            _, _, _, _, after, last = self.revisions(Path(directory))
+            packet = json.loads((last / "review-state.json").read_text())
+            browser = pw.chromium.launch(executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                                        args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                context = browser.new_context(offline=True, has_touch=True,
+                                              viewport={"width": 1600, "height": 1100})
+                page = context.new_page()
+                errors, remote = [], []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.on("request", lambda request: remote.append(request.url)
+                        if request.url.startswith(("http:", "https:", "ws:", "wss:")) else None)
+                page.goto((after / "review.html").as_uri())
+                page.wait_for_function("cadReview.getState().view && !cadReview.getState().blocked")
+                current = page.frame(name="current")
+                current.wait_for_function("typeof initialized!=='undefined' && initialized")
+                current.locator("#components button").first.click()
+                page.evaluate("cadReview.preset('top')")
+                current.evaluate("zoom=1.3;pan=[14,8];draw()")
+                current.locator("#mesh-inspection > summary").click()
+                current.locator("#mesh-inspection-toggle").click()
+                self.assertIn("not sourced or nominal", current.locator("#mesh-inspection").inner_text())
+                before = page.evaluate("cadReview.getState()")
+                current.evaluate("""window.addEventListener("pointerdown",event=>{
+                    if(event.target!==canvas)return;
+                    const rect=canvas.getBoundingClientRect();
+                    window.testMeshPointer=[event.clientX-rect.left,event.clientY-rect.top];
+                },true)""")
+
+                def click_world(x, y, touch=False):
+                    # Intersect the actual pointer ray analytically with the known z=2 plate face.
+                    canvas = current.locator("canvas")
+                    canvas.scroll_into_view_if_needed()
+                    position = current.evaluate("""([x,y])=>{
+                        const f=model.reviewFrame,scale=Math.min(canvas.clientWidth,canvas.clientHeight)/span*zoom;
+                        const q=[x,y,2].map((v,i)=>(v-f.origin_mm[i])/f.scale_mm-center[i]);
+                        const along=q[0]*Math.sin(yaw)+q[1]*Math.cos(yaw);
+                        return {x:canvas.clientWidth/2+(q[0]*Math.cos(yaw)-q[1]*Math.sin(yaw))*scale+pan[0],
+                                y:canvas.clientHeight/2-(q[2]*Math.cos(pitch)-along*Math.sin(pitch))*scale+pan[1]};
+                    }""", [x, y])
+                    if touch:
+                        canvas.tap(position=position)
+                    else:
+                        canvas.click(position=position)
+                    return current.evaluate("""()=>{
+                        const [x,y]=window.testMeshPointer,f=model.reviewFrame;
+                        const scale=Math.min(canvas.clientWidth,canvas.clientHeight)/span*zoom;
+                        const u=(x-canvas.clientWidth/2-pan[0])/scale;
+                        const up=-(y-canvas.clientHeight/2-pan[1])/scale;
+                        const z=(2-f.origin_mm[2])/f.scale_mm-center[2];
+                        const along=(z*Math.cos(pitch)-up)/Math.sin(pitch);
+                        return [u*Math.cos(yaw)+along*Math.sin(yaw),
+                                -u*Math.sin(yaw)+along*Math.cos(yaw),z]
+                                .map((v,i)=>(v+center[i])*f.scale_mm+f.origin_mm[i]);
+                    }""")
+
+                expected_a = click_world(24, 3, touch=True)
+                a = current.evaluate("inspection.points[0].world")
+                for actual, expected in zip(a, expected_a):
+                    self.assertAlmostEqual(actual, expected, delta=1e-4)
+                expected_b = click_world(48, 7)
+                b = current.evaluate("inspection.points[1].world")
+                for actual, expected in zip(b, expected_b):
+                    self.assertAlmostEqual(actual, expected, delta=1e-4)
+                text = current.locator("#mesh-inspection-result").inner_text()
+                distance = float(re.search(r": ([\d.e+-]+) mm", text)[1])
+                self.assertAlmostEqual(distance, sum((b-a)**2 for a, b in zip(expected_a, expected_b))**.5,
+                                       delta=1e-4)
+                self.assertEqual(page.evaluate("cadReview.getState()"), before)
+
+                points = current.evaluate("inspection.points")
+                marker = current.locator("#mesh-inspection-a").get_attribute("transform")
+                page.set_viewport_size({"width": 1100, "height": 1100})
+                current.wait_for_function(
+                    "document.querySelector('.mesh-inspection-overlay').viewBox.baseVal.width===canvas.clientWidth")
+                self.assertNotEqual(current.locator("#mesh-inspection-a").get_attribute("transform"), marker)
+                self.assertEqual(current.evaluate("inspection.points"), points)
+                self.assertEqual(page.evaluate("cadReview.getState()"), before)
+                current.locator("canvas").click(position={"x": 5, "y": 5})
+                self.assertIn("No visible mesh", current.locator("#mesh-inspection-result").inner_text())
+                self.assertEqual(current.evaluate("inspection.points"), points)
+                current.locator("#components input").first.uncheck()
+                self.assertIn("component hidden", current.locator("#mesh-inspection-points").inner_text())
+                self.assertEqual(current.locator("#mesh-inspection-a").get_attribute("visibility"), "hidden")
+                click_world(24, 3)
+                self.assertEqual(current.evaluate("inspection.points"), points)
+                current.locator("#components input").first.check()
+
+                page.locator("#show-comparison").check()
+                previous = page.frame(name="previous")
+                previous.wait_for_function("typeof initialized!=='undefined' && initialized")
+                self.assertEqual(previous.evaluate("inspection.points"), [])
+                page.locator("#show-comparison").uncheck()
+                self.assertEqual(current.evaluate("inspection.points"), points)
+                self.assertEqual(page.evaluate("p=>cadReview.load(p)", packet)["status"], "pending")
+                self.assertEqual(current.evaluate("inspection.points"), points)
+                self.assertEqual(page.evaluate("cadReview.getState().revision.id"), "wider")
+                self.assertEqual(page.evaluate("cadReview.getState().view"), before["view"])
+
+                canvas = current.locator("canvas")
+                canvas.focus()
+                cursor = current.evaluate("inspection.cursor")
+                page.keyboard.press("ArrowRight")
+                self.assertEqual(current.evaluate("inspection.cursor[0]"), cursor[0]+10)
+                self.assertEqual(page.evaluate("cadReview.getState().view"), before["view"])
+                click_world(24, 3)
+                self.assertEqual(current.evaluate("inspection.points.length"), 1)
+                page.keyboard.press("Enter")
+                self.assertEqual(current.evaluate("inspection.points.length"), 2)
+                self.assertIn("0.000000 mm", current.locator("#mesh-inspection-result").inner_text())
+
+                box = canvas.bounding_box()
+                page.mouse.move(box["x"]+50, box["y"]+50)
+                page.mouse.down()
+                page.wait_for_function("cadReview.getState().interacting.length>0")
+                self.assertEqual(page.evaluate("cadReview.apply()")["status"], "interaction_active")
+                page.mouse.move(box["x"]+80, box["y"]+80)
+                page.mouse.up()
+                page.wait_for_function("cadReview.getState().interacting.length===0")
+                self.assertEqual(current.evaluate("inspection.points.length"), 2)
+                self.assertEqual(page.evaluate("cadReview.getState().view"), before["view"])
+                page.keyboard.press("Escape")
+                self.assertEqual(current.locator("#mesh-inspection-toggle").get_attribute("aria-pressed"), "false")
+                current.locator("#mesh-inspection-clear").click()
+                self.assertEqual(current.evaluate("inspection.points"), [])
+                self.assertEqual(page.evaluate("cadReview.getState().view"), before["view"])
+                canvas.focus()
+                page.keyboard.press("ArrowRight")
+                page.wait_for_function("(yaw)=>cadReview.getState().view.camera.yaw!==yaw",
+                                       arg=before["view"]["camera"]["yaw"])
+
+                page.evaluate("cadReview.preset('iso')")
+                current.locator("#mesh-inspection-toggle").click()
+                expected = click_world(60, 5)
+                self.assertEqual(current.evaluate("inspection.points.length"), 1)
+                for actual, value in zip(current.evaluate("inspection.points[0].world"), expected):
+                    self.assertAlmostEqual(actual, value, delta=1e-4)
+                current.locator("#mesh-inspection-pick").click()
+                self.assertEqual(current.evaluate("inspection.points.length"), 2)
+                applied_view = page.evaluate("cadReview.getState().view")
+                page.locator("#apply").click()
+                current.wait_for_function("typeof initialized!=='undefined' && initialized && model.reviewIdentity!=="+json.dumps(
+                    before["revision"]["brief_sha256"]))
+                self.assertEqual(current.evaluate("inspection.points"), [])
+                self.assertFalse(current.evaluate("inspection.enabled"))
+                self.assertEqual(page.evaluate("cadReview.getState().view"), applied_view)
+                self.assertIsNone(page.evaluate("cadReview.getState().pending"))
+                self.assertFalse(errors, errors)
+                self.assertFalse(remote, remote)
+            finally:
+                browser.close()
+
+    @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for mesh section checks")
+    def test_mesh_sections_axis_planes_empty_coplanar_and_pending_state(self):
+        from playwright.sync_api import sync_playwright
+
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            _, _, _, _, after, last = self.revisions(Path(directory))
+            packet = json.loads((last / "review-state.json").read_text())
+            browser = pw.chromium.launch(executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                                        args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                context = browser.new_context(offline=True, viewport={"width": 1400, "height": 1100})
+                page = context.new_page()
+                errors, remote = [], []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.on("request", lambda request: remote.append(request.url)
+                        if request.url.startswith(("http:", "https:", "ws:", "wss:")) else None)
+                page.goto((after / "review.html").as_uri())
+                page.wait_for_function("cadReview.getState().view && !cadReview.getState().blocked")
+                current = page.frame(name="current")
+                current.wait_for_function("typeof initialized!=='undefined' && initialized")
+                current.locator("#components button").first.click()
+                before = page.evaluate("cadReview.getState()")
+                mesh = current.evaluate("model.parts.map(p=>p.vertices)")
+                current.locator("#mesh-inspection > summary").click()
+                current.locator("#mesh-section > summary").click()
+                current.locator("#mesh-section-enabled").check()
+
+                def world_lines():
+                    return current.evaluate("""meshSection.segments.map(pair=>pair.map(
+                        p=>p.map((v,i)=>v*model.reviewFrame.scale_mm+model.reviewFrame.origin_mm[i])))""")
+
+                lines = world_lines()
+                initial_lines = lines
+                self.assertTrue(lines)
+                points = [p for pair in lines for p in pair]
+                for axis, low, high in ((0, 0, 144), (1, 0, 10), (2, 1, 1)):
+                    self.assertAlmostEqual(min(p[axis] for p in points), low, delta=1e-4)
+                    self.assertAlmostEqual(max(p[axis] for p in points), high, delta=1e-4)
+                self.assertTrue(current.locator("#mesh-section-path").get_attribute("d"))
+                self.assertTrue(current.locator("#mesh-section-overlay").get_attribute("d"))
+                self.assertIn("X range", current.locator("#mesh-section-stats").inner_text())
+                self.assertIn("not a cut solid or sourced", current.locator("#mesh-section").inner_text())
+                self.assertEqual(page.evaluate("cadReview.getState()"), before)
+                self.assertEqual(current.evaluate("model.parts.map(p=>p.vertices)"), mesh)
+
+                current.locator("#mesh-section-axis").select_option("0")
+                lines = world_lines()
+                points = [p for pair in lines for p in pair]
+                for axis, low, high in ((0, 72, 72), (1, 0, 10), (2, 0, 2)):
+                    self.assertAlmostEqual(min(p[axis] for p in points), low, delta=1e-4)
+                    self.assertAlmostEqual(max(p[axis] for p in points), high, delta=1e-4)
+                current.locator("#mesh-section-axis").select_option("1")
+                points = [p for pair in world_lines() for p in pair]
+                self.assertTrue(points)
+                self.assertTrue(all(abs(p[1]-5) < 1e-4 for p in points))
+
+                current.locator("#mesh-section-axis").select_option("2")
+                current.locator("#mesh-section-offset").fill("2")
+                current.locator("#mesh-section-update").click()
+                self.assertTrue(world_lines())
+                self.assertIn("2 coplanar triangles omitted", current.locator("#mesh-section-stats").inner_text())
+                self.assertTrue(all(abs(p[2]-2) < 1e-4 for pair in world_lines() for p in pair))
+                retained = world_lines()
+                current.locator("#mesh-section-offset").fill("")
+                current.locator("#mesh-section-update").click()
+                self.assertIn("finite world offset", current.locator("#mesh-section-error").inner_text())
+                self.assertEqual(world_lines(), retained)
+                current.locator("#mesh-section-offset").fill("20")
+                current.locator("#mesh-section-update").click()
+                self.assertEqual(world_lines(), [])
+                self.assertEqual(current.locator("#mesh-section-path").get_attribute("d"), "")
+                self.assertIn("No line intersection", current.locator("#mesh-section-stats").inner_text())
+
+                current.locator("#mesh-section-offset").fill("1")
+                current.locator("#mesh-section-update").click()
+                self.assertTrue(world_lines())
+                current.locator("#components input").first.uncheck()
+                self.assertEqual(world_lines(), [])
+                current.locator("#components input").first.check()
+                self.assertEqual(world_lines(), initial_lines)
+                self.assertTrue(world_lines())
+                self.assertEqual(page.evaluate("cadReview.getState()"), before)
+
+                page.locator("#show-comparison").check()
+                previous = page.frame(name="previous")
+                previous.wait_for_function("typeof initialized!=='undefined' && initialized")
+                self.assertFalse(previous.evaluate("meshSection.enabled"))
+                page.locator("#show-comparison").uncheck()
+                self.assertTrue(current.evaluate("meshSection.enabled"))
+                retained = world_lines()
+                page.evaluate("p=>cadReview.load(p)", packet)
+                self.assertEqual(world_lines(), retained)
+                self.assertEqual(page.evaluate("cadReview.getState().view"), before["view"])
+                page.locator("#apply").click()
+                current.wait_for_function("typeof initialized!=='undefined' && initialized && model.reviewIdentity!=="+json.dumps(
+                    before["revision"]["brief_sha256"]))
+                self.assertFalse(current.evaluate("meshSection.enabled"))
+                self.assertEqual(current.evaluate("meshSection.segments"), [])
+                self.assertEqual(page.evaluate("cadReview.getState().view"), before["view"])
+                self.assertFalse(errors, errors)
+                self.assertFalse(remote, remote)
+            finally:
+                browser.close()
+
+    @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for mesh highlighting checks")
+    def test_approximate_highlights_unchanged_changed_remeshed_and_renamed(self):
+        from playwright.sync_api import sync_playwright
+        from cadkit.review import write_review
+
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            root = Path(directory)
+            _, revised, _, before, after, last = self.revisions(root)
+            unchanged_brief = advance_revision(revised, "same-mesh", "Revision without geometry edits")
+            unchanged = fixture(unchanged_brief).export(root / "unchanged", previous_output=after)
+            remeshed_brief = advance_revision(revised, "remeshed", "Same shape, different triangulation")
+            assembly = fixture(remeshed_brief)
+            manifest = json.loads((after / "manifest.json").read_text())
+            mesh = assembly.meshes()[1]["plate"]
+            remeshed = root / "remeshed"
+            remeshed.mkdir()
+            write_review(assembly.revision, {"plate": mesh.subdivide()}, manifest, remeshed, after)
+            renamed_brief = advance_revision(revised, "renamed", "Same shape, renamed mesh instance")
+            renamed_assembly = fixture(renamed_brief)
+            renamed_manifest = deepcopy(manifest)
+            renamed_manifest["instances"][0]["id"] = "renamed-plate"
+            renamed = root / "renamed"
+            renamed.mkdir()
+            write_review(renamed_assembly.revision, {"renamed-plate": mesh},
+                         renamed_manifest, renamed, after)
+            reordered_mesh = mesh.copy()
+            reordered_mesh.faces = reordered_mesh.faces[::-1][:, [1, 2, 0]]
+            small_motion = mesh.copy()
+            small_motion.apply_translation([144*2**-22, 0, 0])
+            comparison_cases = []
+            for name, visual_mesh in (("reordered", reordered_mesh), ("below-tolerance", small_motion)):
+                source = advance_revision(revised, name, "Visual comparison precision fixture")
+                output = root / name
+                output.mkdir()
+                write_review(fixture(source).revision, {"plate": visual_mesh}, manifest, output, after)
+                comparison_cases.append((name, output, False))
+            packet = json.loads((last / "review-state.json").read_text())
+            browser = pw.chromium.launch(executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                                        args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                context = browser.new_context(offline=True, viewport={"width": 1500, "height": 1100})
+                errors, remote = [], []
+                context.on("page", lambda page: page.on("pageerror", lambda error: errors.append(str(error))))
+                context.on("request", lambda request: remote.append(request.url)
+                           if request.url.startswith(("http:", "https:", "ws:", "wss:")) else None)
+
+                def raster(frame):
+                    return frame.evaluate("""()=>{
+                        draw();const b=new Uint8Array(canvas.width*canvas.height*4);
+                        gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,b);
+                        let hash=2166136261;
+                        for(const v of b)hash=Math.imul(hash^v,16777619)>>>0;
+                        return hash;
+                    }""")
+
+                cases = [("unchanged", unchanged, False), ("changed", after, True),
+                         ("remeshed", remeshed, True), ("renamed", renamed, True), *comparison_cases]
+                for name, output, differs in cases:
+                    with self.subTest(case=name):
+                        page = context.new_page()
+                        page.goto((output / "review.html").as_uri())
+                        page.wait_for_function("cadReview.getState().view && !cadReview.getState().blocked")
+                        current = page.frame(name="current")
+                        current.wait_for_function("typeof initialized!=='undefined' && initialized")
+                        current.locator("#components button").first.click()
+                        state = page.evaluate("cadReview.getState()")
+                        pixels = raster(current)
+                        self.assertIsNone(page.evaluate("meshDifference.result"))
+                        page.locator("#mesh-difference > summary").click()
+                        page.locator("#mesh-difference-enabled").check()
+                        current.wait_for_function("meshHighlight!==null")
+                        counts = page.evaluate(
+                            "[meshDifference.result.current.count,meshDifference.result.previous.count]")
+                        self.assertEqual(all(count > 0 for count in counts), differs)
+                        if not differs:
+                            self.assertEqual(counts, [0, 0])
+                            self.assertEqual(raster(current), pixels)
+                        else:
+                            self.assertNotEqual(raster(current), pixels)
+                        self.assertIn("Remeshing or component-ID changes",
+                                      page.locator("#mesh-difference").inner_text())
+                        self.assertIn("tolerance", page.locator("#mesh-difference-status").inner_text())
+                        self.assertEqual(page.evaluate("cadReview.getState()"), state)
+                        current.locator("#components input").first.uncheck()
+                        hidden_pixels = raster(current)
+                        page.locator("#mesh-difference-enabled").uncheck()
+                        current.wait_for_function("meshHighlight===null")
+                        self.assertEqual(raster(current), hidden_pixels)
+                        visible_name = "renamed-plate" if name == "renamed" else "plate"
+                        self.assertFalse(page.evaluate(
+                            "(name)=>cadReview.getState().view.visibility[name]", visible_name))
+                        current.locator("#components input").first.check()
+                        self.assertEqual(raster(current), pixels)
+                        page.locator("#mesh-difference-enabled").check()
+                        current.wait_for_function("meshHighlight!==null")
+                        result = page.evaluate("meshDifference.result")
+                        page.locator("#show-comparison").check()
+                        previous = page.frame(name="previous")
+                        previous.wait_for_function("typeof meshHighlight!=='undefined' && meshHighlight!==null")
+                        page.locator("#show-comparison").uncheck()
+                        self.assertEqual(page.evaluate("meshDifference.result"), result)
+                        if name == "changed":
+                            page.evaluate("p=>cadReview.load(p)", packet)
+                            self.assertEqual(page.evaluate("meshDifference.result"), result)
+                            self.assertTrue(page.locator("#mesh-difference-enabled").is_checked())
+                            self.assertEqual(page.evaluate("cadReview.getState().view"), state["view"])
+                            page.locator("#apply").click()
+                            current.wait_for_function("typeof initialized!=='undefined' && initialized && model.reviewIdentity!=="+json.dumps(
+                                state["revision"]["brief_sha256"]))
+                            self.assertIsNone(page.evaluate("meshDifference.result"))
+                            self.assertFalse(page.locator("#mesh-difference-enabled").is_checked())
+                            self.assertIsNone(current.evaluate("meshHighlight"))
+                            self.assertEqual(page.evaluate("cadReview.getState().view"), state["view"])
+                        page.close()
+                page = context.new_page()
+                page.goto((before / "review.html").as_uri())
+                page.wait_for_function("cadReview.getState().view && !cadReview.getState().blocked")
+                page.locator("#mesh-difference > summary").click()
+                self.assertTrue(page.locator("#mesh-difference-enabled").is_disabled())
+                self.assertFalse(errors, errors)
+                self.assertFalse(remote, remote)
+            finally:
+                browser.close()
 
     @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for review raster/interaction checks")
     def test_blocked_reload_rejects_intermediate_packet_and_recovers_to_last_seen_or_newer(self):
