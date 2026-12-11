@@ -162,8 +162,6 @@ def execute(args):
                         "Brief changed during handoff")
                 result["panel_action"] = "pass this verified result to cadReview.loadHandoff; stage pending, do not auto-apply"
             return result
-        if args.browser:
-            args.browser = preflight_browser(args.browser)
         scope, updates, prior_manifest = None, {}, None
         if args.command == "revise":
             if args.recover:
@@ -203,6 +201,8 @@ def execute(args):
             revised = brief
         # Admission failures must not retire or overwrite the accepted handoff.
         require_modeling_ready(revised)
+        if args.browser:
+            args.browser = preflight_browser(args.browser)
         expected = make_snapshot(revised)
         try:
             retire_qualification(output, "Rebuilding qualification; no checked handoff exists until checks finish")

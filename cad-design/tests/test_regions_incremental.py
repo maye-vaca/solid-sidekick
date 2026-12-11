@@ -252,6 +252,36 @@ class IncrementalTests(unittest.TestCase):
                 self.assertEqual(before, {p.relative_to(project): p.read_bytes() for p in project.rglob("*")
                                           if p.is_file() and "__pycache__" not in p.parts})
 
+    def test_admission_precedes_browser_preflight_without_changing_accepted_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = new_project.create_project(Path(directory) / "project")
+            self.cli(project, "qualify")
+            updates = Path(directory) / "brief-updates.json"
+            updates.write_text(json.dumps({
+                "decisions": {"shape": {"status": "awaiting_choice", "blocks_modeling": True,
+                                        "selected_option": None, "source": "User has not chosen"}}
+            }), encoding="utf-8")
+            args = type("Args", (), {
+                "command": "revise", "output": project / "output", "previous_output": None,
+                "browser": Path(sys.executable), "recover": False, "tier": "topology",
+                "updates": None, "dependencies": None, "brief_updates": updates,
+                "revision": "blocked", "delta": "Must reject", "preserve": [],
+            })()
+            before = {p.relative_to(project): p.read_bytes() for p in project.rglob("*")
+                      if p.is_file() and "__pycache__" not in p.parts}
+            with patch.object(incremental.Path, "cwd", return_value=project), patch.object(
+                    incremental, "preflight_browser",
+                    side_effect=ValueError("Playwright is not installed")) as preflight:
+                with self.assertRaisesRegex(ValueError, "Unresolved modeling"):
+                    incremental.execute(args)
+                preflight.assert_not_called()
+                args.brief_updates = None
+                with self.assertRaisesRegex(ValueError, "Playwright is not installed"):
+                    incremental.execute(args)
+                preflight.assert_called_once_with(Path(sys.executable))
+            self.assertEqual(before, {p.relative_to(project): p.read_bytes() for p in project.rglob("*")
+                                      if p.is_file() and "__pycache__" not in p.parts})
+
     def test_blocking_initial_brief_stops_qualify_model_and_validation_before_artifact_changes(self):
         with tempfile.TemporaryDirectory() as directory:
             project = new_project.create_project(Path(directory) / "project")

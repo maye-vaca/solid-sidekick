@@ -49,6 +49,48 @@ It preserves the installed fixtures plus `packaging-checks.json` in its output.
 This proves packaging, not native interaction, geometry, recovery or Apply.
 No CAD dependencies, model calls, approval changes or external operations occur.
 
+## Historical example byte restoration (2026-12-11)
+
+The first repository commit,
+[`2978457e26e2c360af0e211dde72159edd4ac7c0`](https://github.com/maye-vaca/solid-sidekick/commit/2978457e26e2c360af0e211dde72159edd4ac7c0),
+already contains six LF/CRLF mismatches in `examples/portable-review/`.
+The first failed `LICENSE` assertion masked the other five. The committed
+license is 1,095 LF bytes,
+SHA256 `6624ce43fa83598cfcd4df7b40b675c910ac404a25dc403fa0801fb02871596a`;
+the inventory expects
+`f935639b96a228427f9c73e4453e8347fb9c227fc16d4aa4f7079046b149c2c6`.
+Replacing only its 21 LF line endings with CRLF produces 1,116 bytes and
+**exactly that expected hash**. The same byte-only reconstruction reproduces
+each of the other five expected hashes from the
+[unchanged historical inventory](https://github.com/maye-vaca/solid-sidekick/blob/2978457e26e2c360af0e211dde72159edd4ac7c0/examples/portable-review/file-hashes.json).
+
+| File | Committed LF bytes | Restored CRLF bytes | Historical SHA256 reproduced |
+| --- | ---: | ---: | --- |
+| `LICENSE` | 1095 | 1116 | `f935639b96a228427f9c73e4453e8347fb9c227fc16d4aa4f7079046b149c2c6` |
+| `START_HERE.html` | 3547 | 3605 | `bee3ddc778aca0a2ae123597fe99d56e7d193f66393d842397157faeefb4f454` |
+| `THIRD_PARTY_NOTICES` | 1793 | 1827 | `bdb2c753baf6c3cea4d113af42bf1564d9b55ed3a6d9b7ea0ea33a0a9dd47fd0` |
+| `expected-state.json` | 1005 | 1044 | `f3805c4a0ea0e6db36778226454fa18b1eeddd3f0fa2b3b9c8454574e88c466d` |
+| `review.html` | 630993 | 631161 | `9d7c722220f15995325beadf95d78390103a706da5e03638bb84160b4e69330e` |
+| `updates/revision-b.json` | 1209472 | 1209476 | `840c02d1aa949a3bbff82f553a9a4e36350b3cfdfdc465dca6e26c08b18dc949` |
+
+The pre-repair files remain accessible at the pinned commit; its license is
+Git blob `e9c9f3fa7b936125aabdaa0e07435c8ebef40ac7`. This restores the exact
+inventory-bound byte formats rather than replacing expected hashes to match
+the LF files. `acceptance.json` already matches its expected hash and is not
+changed. The nested inventory remains
+byte-identical (SHA256
+`ed70c63cd5b50680cb719df26ec855bd81a11699a6805bf7e4d0f6dafab45d7f`);
+only the root distribution inventory is refreshed for the restored files.
+No license wording, copyright notice, terms, root `LICENSE`, decoded geometry,
+revision identities or acceptance results change. Existing `-text` attributes
+preserve the restored example bytes across checkout settings. A scoped
+`cr-at-eol` whitespace rule recognizes this example's CRLF without disabling
+other whitespace checks.
+
+The original event that produced the LF/CRLF mismatch is not established by
+the available history. The byte-level reconstruction matches the historical
+inventory; hashes alone do not authenticate authorship or establish rights.
+
 ## Non-destructive migration preview
 
 ```powershell
