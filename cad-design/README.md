@@ -23,7 +23,8 @@ New projects also provide read-only `python -m cadkit doctor --json` and
 `python -m cadkit status --json`. They inspect the environment and recorded
 workflow state without installing dependencies, building geometry or launching
 a browser. Neither command establishes native-agent acceptance or infers
-unrecorded design decisions.
+unrecorded design decisions. The canonical skill is a concise router;
+detailed instructions remain bundled references, not copied host workflows.
 See [environment doctor/baselines](references/environment-doctor.md) and
 [workflow status](references/workflow-status.md#read-only-orientation).
 
