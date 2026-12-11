@@ -30,6 +30,12 @@ Apply remains a user action and retains camera/component visibility. Shared inst
 a host-neutral capability contract; installed guides map it to each host.
 Native qualification of the revised instructions remains separate work.
 
+Setup improvements add read-only environment/workflow diagnostics, Python 3.10
+combined-failure compatibility, a concise canonical skill router, clean release
+tooling and bounded native-acceptance gates. They do not update existing
+installed runtimes or turn historical/automated evidence into a new native
+host/model qualification. Failed and blocked native outcomes remain explicit.
+
 The printed-nut follow-up adds a reusable 64-bit internal-thread cutter,
 clearance/pitch export regressions, actionable STL failure facts and bounded
 diagnosis/resume guidance. Earlier OpenCode trial repairs are retained.
@@ -278,6 +284,18 @@ the default viewer.
 design. Use its generated README for rebuild commands. Its qualification and
 timings are historical evidence, not fresh execution on your machine.
 
+In a newly scaffolded project, run `python -m cadkit doctor --json` to inspect
+the interpreter, dependency/browser availability and runtime identity, and
+`python -m cadkit status --json` for revision identity, qualification freshness,
+recorded blockers and supported next commands. Both are read-only and can run
+without geometry dependencies. They do not install anything, launch a browser,
+detect unrecorded natural-language ambiguity or approve a design. Geometry
+smoke checks and native host/model acceptance remain separate explicit steps.
+See [environment diagnostics and tested baselines](cad-design/references/environment-doctor.md)
+and [workflow status/error codes](cad-design/references/workflow-status.md#read-only-orientation).
+The Python minimum remains 3.10; secondary cleanup/telemetry errors no longer
+depend on Python 3.11 exception notes to preserve the primary failure.
+
 ## Try review without an assistant or Python
 
 Extract the entire ZIP, then open
@@ -326,9 +344,31 @@ THIRD_PARTY_NOTICES. Include both when redistributing copied cadkit source.
 
 ## Package checks
 
+Build a new clean distribution from the verified allowlist, not a recursive
+copy of a Git checkout. Use new approved output paths:
+
 ```powershell
-python -m unittest discover -s tests -v
+python .\tools\release.py build --output "C:\approved\toolkit-dist"
+python .\tools\release.py check --package "C:\approved\toolkit-dist" --output "C:\approved\install-checks"
+python -m unittest discover -s "C:\approved\toolkit-dist\tests" -v
 ```
 
-These are installer/packaging checks, not native-agent or physical-fit tests.
-With runtime dependencies, use `cad-design\README.md` for CAD suites.
+After intentional source changes, `python .\tools\release.py inventory`
+refreshes existing top-level entries; add new files explicitly with repeated
+`--include` arguments. It does not regenerate nested historical inventories.
+Do not inventory `.git`, local environments, notes or unrelated files.
+The installer still rejects unlisted package files and every existing target.
+Use `migration-preview --package ... --destination ... --host copilot` on the
+release tool for a read-only version/modification/proposed-change report;
+it never applies changes or overwrites customized projects.
+See [release checks](cad-design/references/release-checks.md).
+
+Packaging/geometry checks are not native-agent or physical-fit acceptance.
+[Native scenarios and release gates](cad-design/references/native-acceptance.md)
+record bounded host/model runs and retain failed attempts, separating behavior,
+geometry, native execution, recovery and user Apply. Without suitable native
+evidence, the native gate exits nonzero with explicit unverified/blocked
+outcomes; mocks and automated installs cannot pass it.
+With runtime dependencies, use `cad-design\README.md` for CAD suites. GitHub
+Actions automates the suitable package/runtime checks, not a model conversation
+or a permission bypass.

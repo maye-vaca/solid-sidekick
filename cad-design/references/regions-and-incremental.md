@@ -153,6 +153,11 @@ supported by the adapted builder/checks. `--preserve` records the contract and
 rejects conflicting fact updates; preservation inside changed owner parts
 still requires independent project-specific checks.
 
+Invalid or unresolved revision requests are rejected before browser dependency
+preflight. Admissible requests still require browser preflight before changing
+the brief, exports or qualification; a missing browser/Playwright preserves the
+accepted files and reports the environment blocker.
+
 Before validation and again before handoff, the command rechecks source/environment stability, snapshot
 identity, current exports and the validation report. `verify` repeats those
 bindings without building or changing the design. Failed checks invalidate

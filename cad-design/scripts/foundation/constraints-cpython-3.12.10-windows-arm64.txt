@@ -1,0 +1,5 @@
+# Tested geometry baseline: CPython 3.12.10, Windows ARM64, 64-bit only.
+# Not a tested combination for other interpreters/platforms or browser checks.
+manifold3d==3.5.4
+numpy==2.5.2
+trimesh==5.2.0

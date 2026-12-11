@@ -1,0 +1,88 @@
+name: Release checks (packaging, not native qualification)
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+    inputs:
+      require_native:
+        description: Fail unless the native release gate passes (no evidence means blocked)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  packaging:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.12"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      REQUIRE_NATIVE: ${{ inputs.require_native || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Build only the reviewed inventory (never auto-refresh in CI)
+        run: python -B -m tools.release build --output .release-package
+      - name: Exercise all four layouts and non-overwrite refusal
+        run: python -B -m tools.release check --package .release-package --output .release-installs
+      - name: Installer, release-tool and evidence-validator regressions in clean package
+        working-directory: .release-package
+        run: python -B -m unittest discover -s tests -p "test_*.py" -q
+      - name: Persist native qualification (unverified is not a native pass)
+        if: always()
+        shell: pwsh
+        run: |
+          python -B -m tools.native_acceptance gate --package .release-package --output .release-native-qualification.json
+          $gate = $LASTEXITCODE
+          if ($gate -eq 1) { exit 1 }
+          if ($env:REQUIRE_NATIVE -eq 'true') { exit $gate }
+          if ($gate -eq 2) {
+            Write-Output 'Native release BLOCKED. This job qualifies packaging only; no host/model was run.'
+            exit 0
+          }
+          exit $gate
+      - name: Retain clean candidate and qualification, including failed checks
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-checks-${{ matrix.os }}-python-${{ matrix.python }}
+          if-no-files-found: warn
+          include-hidden-files: true
+          path: |
+            .release-package
+            .release-installs/packaging-checks.json
+            .release-native-qualification.json
+
+  runtime:
+    name: Runtime regression target (not native acceptance)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12"]
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install declared geometry requirements for this CI target
+        working-directory: cad-design/scripts/foundation
+        run: python -m pip install -r requirements.txt
+      - name: Canonical geometry regressions
+        working-directory: cad-design/scripts/foundation
+        run: python -B -m unittest discover -s tests -q
+      - name: Workflow, compatibility and scaffold regressions
+        working-directory: cad-design
+        run: python -B -m unittest discover -s tests -q

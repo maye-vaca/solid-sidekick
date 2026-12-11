@@ -47,7 +47,10 @@ def writer(root):
             path.unlink()
         except (OSError, ValueError) as error:
             if primary is not None:
-                primary.add_note(f"Revision writer cleanup also failed: {error}")
+                if callable(add_note := getattr(primary, "add_note", None)):
+                    add_note(f"Revision writer cleanup also failed: {error}")
+                else:
+                    raise primary from error
             else:
                 raise
 
@@ -159,8 +162,6 @@ def execute(args):
                         "Brief changed during handoff")
                 result["panel_action"] = "pass this verified result to cadReview.loadHandoff; stage pending, do not auto-apply"
             return result
-        if args.browser:
-            args.browser = preflight_browser(args.browser)
         scope, updates, prior_manifest = None, {}, None
         if args.command == "revise":
             if args.recover:
@@ -200,6 +201,8 @@ def execute(args):
             revised = brief
         # Admission failures must not retire or overwrite the accepted handoff.
         require_modeling_ready(revised)
+        if args.browser:
+            args.browser = preflight_browser(args.browser)
         expected = make_snapshot(revised)
         try:
             retire_qualification(output, "Rebuilding qualification; no checked handoff exists until checks finish")
@@ -268,7 +271,10 @@ def execute(args):
                            {"status": "failed", "error": str(error), "revision": expected["identity"],
                             "note": "The advanced brief is retained for diagnosis; no qualified handoff exists."})
             except (OSError, ValueError) as evidence_error:
-                error.add_note(f"Failure evidence also could not be written: {evidence_error}")
+                if callable(add_note := getattr(error, "add_note", None)):
+                    add_note(f"Failure evidence also could not be written: {evidence_error}")
+                else:
+                    raise error from evidence_error
             raise
 
 

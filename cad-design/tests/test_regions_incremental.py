@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -15,6 +16,7 @@ import new_project
 from cadkit import Assembly, Instance, Part, Placement, VisualRegion
 from cadkit.assembly import solid_mesh
 from cadkit.geometry import box, cylinder
+from cadkit import incremental
 from cadkit.revision import advance_revision, make_snapshot, verify_export
 from cadkit.validation import Context, check_browser, check_exports
 
@@ -122,6 +124,53 @@ class RegionTests(unittest.TestCase):
 
 
 class IncrementalTests(unittest.TestCase):
+    def test_primary_error_survives_cleanup_and_failure_evidence_errors_without_exception_notes(self):
+        class Python310Error(ValueError):
+            @property
+            def add_note(self):
+                raise AttributeError("add_note is unavailable on Python 3.10")
+
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            for error_type in (ValueError, Python310Error):
+                with self.subTest(error_type=error_type.__name__, phase="writer_cleanup"):
+                    primary = error_type("model failed")
+                    cleanup = OSError("lock cleanup failed")
+                    with patch.object(Path, "unlink", side_effect=cleanup):
+                        with self.assertRaises(ValueError) as failure:
+                            with incremental.writer(root):
+                                raise primary
+                    self.assertIs(failure.exception, primary)
+                    if callable(getattr(primary, "add_note", None)):
+                        self.assertIn("Revision writer cleanup also failed: lock cleanup failed", primary.__notes__)
+                    else:
+                        self.assertFalse(hasattr(primary, "__notes__"))
+                        self.assertIs(primary.__cause__, cleanup)
+                    (root / ".cadkit-revision-owner.json").unlink()
+
+            for name in ("model.py", "checks.py"):
+                (root / name).write_text("", encoding="utf-8")
+            (root / "design_brief.json").write_text(json.dumps(brief()), encoding="utf-8")
+            args = type("Args", (), {"command": "qualify", "output": root / "output", "browser": None})()
+            for error_type in (ValueError, Python310Error):
+                with self.subTest(error_type=error_type.__name__, phase="failure_evidence"):
+                    primary = error_type("qualification failed")
+                    evidence = OSError("failure evidence unavailable")
+                    with patch.object(incremental.Path, "cwd", return_value=root), patch.object(
+                            incremental, "source_binding", return_value={}), patch.object(
+                            incremental, "retire_qualification", side_effect=primary), patch.object(
+                            incremental, "write_json", side_effect=evidence):
+                        with self.assertRaises(ValueError) as failure:
+                            incremental.execute(args)
+                    self.assertIs(failure.exception, primary)
+                    if callable(getattr(primary, "add_note", None)):
+                        self.assertIn("Failure evidence also could not be written: failure evidence unavailable",
+                                      primary.__notes__)
+                    else:
+                        self.assertFalse(hasattr(primary, "__notes__"))
+                        self.assertIs(primary.__cause__, evidence)
+                    self.assertFalse((root / ".cadkit-revision-owner.json").exists())
+
     @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Full-tier replay requires actual browser checks")
     def test_unsorted_multi_fact_and_decision_patch_survives_saved_snapshot_and_handoff(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -202,6 +251,36 @@ class IncrementalTests(unittest.TestCase):
                               result.stdout+result.stderr)
                 self.assertEqual(before, {p.relative_to(project): p.read_bytes() for p in project.rglob("*")
                                           if p.is_file() and "__pycache__" not in p.parts})
+
+    def test_admission_precedes_browser_preflight_without_changing_accepted_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = new_project.create_project(Path(directory) / "project")
+            self.cli(project, "qualify")
+            updates = Path(directory) / "brief-updates.json"
+            updates.write_text(json.dumps({
+                "decisions": {"shape": {"status": "awaiting_choice", "blocks_modeling": True,
+                                        "selected_option": None, "source": "User has not chosen"}}
+            }), encoding="utf-8")
+            args = type("Args", (), {
+                "command": "revise", "output": project / "output", "previous_output": None,
+                "browser": Path(sys.executable), "recover": False, "tier": "topology",
+                "updates": None, "dependencies": None, "brief_updates": updates,
+                "revision": "blocked", "delta": "Must reject", "preserve": [],
+            })()
+            before = {p.relative_to(project): p.read_bytes() for p in project.rglob("*")
+                      if p.is_file() and "__pycache__" not in p.parts}
+            with patch.object(incremental.Path, "cwd", return_value=project), patch.object(
+                    incremental, "preflight_browser",
+                    side_effect=ValueError("Playwright is not installed")) as preflight:
+                with self.assertRaisesRegex(ValueError, "Unresolved modeling"):
+                    incremental.execute(args)
+                preflight.assert_not_called()
+                args.brief_updates = None
+                with self.assertRaisesRegex(ValueError, "Playwright is not installed"):
+                    incremental.execute(args)
+                preflight.assert_called_once_with(Path(sys.executable))
+            self.assertEqual(before, {p.relative_to(project): p.read_bytes() for p in project.rglob("*")
+                                      if p.is_file() and "__pycache__" not in p.parts})
 
     def test_blocking_initial_brief_stops_qualify_model_and_validation_before_artifact_changes(self):
         with tempfile.TemporaryDirectory() as directory:

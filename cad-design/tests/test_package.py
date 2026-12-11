@@ -197,7 +197,9 @@ class PackageTests(unittest.TestCase):
             self.assertIn("No packages installed", result.stdout)
             self.assertFalse((project / "output").exists())
             expected = {
-                "README.md", "requirements.txt", "model.py", "design_brief.json", "test_model.py",
+                "README.md", "requirements.txt", "dependency-baselines.json", "model.py",
+                "constraints-cpython-3.12.10-windows-arm64.txt",
+                "design_brief.json", "test_model.py",
                 "cadkit/__init__.py", "cadkit/assembly.py", "cadkit/geometry.py", "cadkit/viewer.py",
                 "cadkit/validation.py", "cadkit/preview.py", "checks.py", "validate.py",
                 "cadkit/scene.py", "cadkit/embedded.py",
@@ -205,6 +207,7 @@ class PackageTests(unittest.TestCase):
                 "cadkit/regions.py", "cadkit/incremental.py",
                 "cadkit/drawing.py", "cadkit/checkpoint.py", "drawing-settings.json",
                 "cadkit/construction.py", "cadkit/review_server.py", "serve_review.py",
+                "cadkit/__main__.py", "cadkit/status.py", "cadkit/doctor.py", "cadkit/errors.py",
             }
             self.assertEqual(
                 {p.relative_to(project).as_posix() for p in project.rglob("*") if p.is_file()},
@@ -212,6 +215,14 @@ class PackageTests(unittest.TestCase):
             )
             self.assertEqual(list(root.glob(".cad-starter-*")), [])
             self.assertEqual(list(project.parent.glob(".cad-starter-*")), [])
+            for command in ("doctor", "status"):
+                result = self.run_cli(["-B", "-S", "-m", "cadkit", command, "--json"], project)
+                self.assertEqual(result.returncode, 1 if command == "doctor" else 0, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(report["schema_version"], 1)
+                if command == "status":
+                    self.assertEqual(report["revision"]["id"], "initial")
+                    self.assertEqual(report["qualification"]["status"], "missing")
             result = self.run_cli([project / "model.py"], root)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertNotIn("Traceback", result.stderr)
@@ -248,6 +259,27 @@ class PackageTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Brief name", result.stderr)
             self.assertFalse(invalid_output.exists())
+
+    def test_generated_status_matches_real_qualification_and_detects_source_edits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = new_project.create_project(Path(directory) / "project")
+            result = self.run_cli(["-m", "cadkit.incremental", "qualify"], project)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = self.run_cli(["-B", "-m", "cadkit", "status", "--json"], project)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["qualification"]["status"], "current")
+            before = {p.relative_to(project): digest(p)
+                      for p in (project / "output").rglob("*") if p.is_file()}
+            model = project / "model.py"
+            model.write_text(model.read_text(encoding="utf-8") + "\n# Pending source edit.\n",
+                             encoding="utf-8")
+            result = self.run_cli(["-B", "-m", "cadkit", "status", "--json"], project)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertEqual(report["qualification"]["status"], "stale")
+            self.assertEqual(report["qualification"]["reasons"], ["source_changed"])
+            self.assertEqual(before, {p.relative_to(project): digest(p)
+                                     for p in (project / "output").rglob("*") if p.is_file()})
 
     @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"),
                          "Set CADKIT_BROWSER and install playwright for browser checks")

@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "baselines": [
+    {
+      "id": "cpython-3.12.10-windows-arm64-geometry-2026-12-11",
+      "constraints_file": "constraints-cpython-3.12.10-windows-arm64.txt",
+      "scope": {
+        "implementation": "CPython",
+        "version": "3.12.10",
+        "system": "Windows",
+        "machine": "ARM64",
+        "bits": 64
+      },
+      "packages": {
+        "manifold3d": "3.5.4",
+        "numpy": "2.5.2",
+        "trimesh": "5.2.0"
+      },
+      "evidence": {
+        "tested_at_utc": "2026-12-11T02:17:44.158820+00:00",
+        "interpreter_command": "python",
+        "full_python_version": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:31:18) [MSC v.1943 64 bit (ARM64)]",
+        "command": "python -B -m unittest -v test_foundation.FoundationTests.test_export_roundtrip_all_formats_and_metadata test_foundation.FoundationTests.test_units_and_euler_placement test_foundation.FoundationTests.test_nested_and_depth_staggered_tangent_cuts_remain_valid test_foundation.FoundationTests.test_internal_thread_clearance_variants_survive_default_export_reload",
+        "working_directory": "repository root",
+        "pythonpath": [
+          "cad-design\\scripts\\foundation",
+          "cad-design\\scripts\\foundation\\tests"
+        ],
+        "result": "passed",
+        "tests_run": 4,
+        "tests": [
+          "test_export_roundtrip_all_formats_and_metadata",
+          "test_units_and_euler_placement",
+          "test_nested_and_depth_staggered_tangent_cuts_remain_valid",
+          "test_internal_thread_clearance_variants_survive_default_export_reload"
+        ],
+        "test_files": {
+          "tests/test_foundation.py": "54b99e96c82761ed4cd8688b87067e265c6070be17bd0df61b0897205bf792f3"
+        },
+        "runtime_files": {
+          "cadkit/__init__.py": "ef0030d93b65e36e9f28e81feaa2a44b377a4bd4d2f5ae89f4efcf3c4cb51b87",
+          "cadkit/assembly.py": "dd3fb05e970f731b8cf68b8a9a92c208d4061784a867eed9b8cc277078a9e48b",
+          "cadkit/geometry.py": "00add3e90c601efd29fb0371e2a9e5fe53f0be6c9009954259b54f5495c2a72a",
+          "cadkit/preview.py": "97813d498a98f38084f1f8888673d79f97aabbf32f06e7623d6fb4e547c85ab1",
+          "cadkit/regions.py": "e3a9fcc21494b3690d77885d8077b951810ebbedeb10177e337e978a92766d09",
+          "cadkit/revision.py": "d7f435154f3acd3678f1fc5cd0c2ae0df892206a6b5b4d30b3a27fd9a59dc836",
+          "cadkit/scene.py": "f6576ad5e6ddec5f995b83cc7dc4016f3d941de8ad66dd4264d98b368ebb420b",
+          "cadkit/timing.py": "12e5fd43ac3bdf280abe7ec44a20adb6b6f4ca6159313d74b54de70579b9b6a3",
+          "cadkit/validation.py": "05e7d4f10e6320cead3a3f1ac9721c77685a8601ffb31cacf271ea8430602d01",
+          "cadkit/viewer.py": "94ec7b6eb05907017c610a10f45aa9dccdc6e6af43d48bf46541b845afb52a28",
+          "example.py": "65dfc38ecc112a2a09cc14a990547fc92f97faae5fd214314d7175e419db00f2",
+          "requirements.txt": "a01819afbdd20f1056fb52fef48ea080d50db0866445ac7d3d56e8b21ff28c9a"
+        },
+        "geometry_scope": "Canonical foundation: STL/GLB/manifest export and reload, unit/Euler placement, tangent cuts, internal-thread clearance export/reload.",
+        "browser_status": "unverified; not launched",
+        "limits": "One exact interpreter/platform/package combination; not a universal compatibility matrix or full-suite qualification."
+      }
+    }
+  ]
+}

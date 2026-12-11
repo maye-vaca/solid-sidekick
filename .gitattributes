@@ -2,7 +2,7 @@
 * text=auto eol=lf
 
 # These trees contain exports and evidence bound to exact-byte hashes.
-examples/portable-review/** -text
+examples/portable-review/** -text whitespace=cr-at-eol
 examples/supported-revision/** -text
 examples/mechanical-idioms/output/** -text
 

@@ -97,7 +97,8 @@ def persist_result(path, data, primary=None):
         path.write_text(json.dumps(data, indent=2), encoding="utf-8")
     except OSError as error:
         if primary is not None:
-            primary.add_note(f"Could not persist failure evidence: {error}")
+            if callable(add_note := getattr(primary, "add_note", None)):
+                add_note(f"Could not persist failure evidence: {error}")
             raise primary from error
         raise
 
@@ -140,10 +141,16 @@ class WriterLease:
                                    writer_blocked=True, ownership_release_error=error_record(release_error))
                     summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
                 except (OSError, ValueError) as report_error:
-                    release_error.add_note(f"Could not persist ownership-release failure: {report_error}")
+                    if callable(add_note := getattr(release_error, "add_note", None)):
+                        add_note(f"Could not persist ownership-release failure: {report_error}")
+                    else:
+                        release_error.__cause__ = report_error
                 if error is None:
                     raise
-                error.add_note(f"Writer ownership release also failed: {release_error}")
+                if callable(add_note := getattr(error, "add_note", None)):
+                    add_note(f"Writer ownership release also failed: {release_error}")
+                else:
+                    raise error from release_error
 
 
 def finish_owner(owner, lease):

@@ -26,6 +26,26 @@ clear old readiness before attempting geometry. It is not validation approval.
 The helper that created this folder did not install dependencies or execute code.
 All runtime source is local; no installed-skill/session folder is needed.
 
+## Inspect before executing
+
+From this project folder, these read-only commands install nothing, build no
+geometry and open no browser:
+
+```powershell
+python -m cadkit doctor --json
+python -m cadkit status --json
+```
+
+Doctor reports this interpreter, installed dependencies, browser availability
+and runtime identity; availability is not a geometry or native-agent pass.
+Status reports revision/qualification freshness, recorded blocking decisions
+and supported next commands. It cannot discover unrecorded ambiguity or prove
+user approval. Keep the existing accepted files while resolving a blocker.
+Run `python model.py` and `python validate.py` explicitly for a geometry/export
+smoke check; actual browser checks remain a separate approved operation.
+The advertised Python minimum remains 3.10; combined cleanup/telemetry failures
+must preserve the primary error even on interpreters without exception notes.
+
 ## Edit and rebuild
 
 `design_brief.json` contains the starter's dimensions, units, evidence statuses,
