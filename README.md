@@ -338,9 +338,24 @@ THIRD_PARTY_NOTICES. Include both when redistributing copied cadkit source.
 
 ## Package checks
 
+Build a new clean distribution from the verified allowlist, not a recursive
+copy of a Git checkout. Use new approved output paths:
+
 ```powershell
-python -m unittest discover -s tests -v
+python .\tools\release.py build --output "C:\approved\toolkit-dist"
+python .\tools\release.py check --package "C:\approved\toolkit-dist" --output "C:\approved\install-checks"
+python -m unittest discover -s "C:\approved\toolkit-dist\tests" -v
 ```
+
+After intentional source changes, `python .\tools\release.py inventory`
+refreshes existing top-level entries; add new files explicitly with repeated
+`--include` arguments. It does not regenerate nested historical inventories.
+Do not inventory `.git`, local environments, notes or unrelated files.
+The installer still rejects unlisted package files and every existing target.
+Use `migration-preview --package ... --destination ... --host copilot` on the
+release tool for a read-only version/modification/proposed-change report;
+it never applies changes or overwrites customized projects.
+See [release checks](cad-design/references/release-checks.md).
 
 These are installer/packaging checks, not native-agent or physical-fit tests.
 With runtime dependencies, use `cad-design\README.md` for CAD suites.
