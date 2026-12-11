@@ -143,6 +143,14 @@ component plus matching HTML, see [viewer backends](viewer-backends.md).
 viewer_backend="embedded", viewer_assets=trusted_prebuilt_assets_folder)` uses
 optional prebuilt assets; it never downloads or silently falls back.
 
+For explicitly requested print orientation and 3MF, use the separate
+[manufacturing delivery](manufacturing-export.md) contract:
+`python -m cadkit.manufacturing --plan .\print-plan.json --output .\delivery-01`.
+It requires current recorded design approval and source-bound qualification,
+plus explicit part-local print poses for every physical instance. It preserves
+assembly placements and existing STL/GLB/evidence, validates the serialized 3MF
+and never infers fabrication readiness, nests parts or calls a slicer.
+
 Tracked exports also create hashed `review.html`/`review-state.json`.
 `export(..., previous_output=ancestor_folder)` compares a verified ancestor;
 otherwise an existing output supplies the prior revision. The preview wrapper

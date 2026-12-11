@@ -30,6 +30,12 @@ Apply remains a user action and retains camera/component visibility. Shared inst
 a host-neutral capability contract; installed guides map it to each host.
 Native qualification of the revised instructions remains separate work.
 
+New projects also support opt-in [manufacturing delivery](cad-design/references/manufacturing-export.md):
+explicit print poses and checked 3MF companions bound to the current recorded
+design approval and source qualification. Assembly placements, STL/GLB outputs
+and existing evidence stay unchanged. Packaging does not establish fabrication
+readiness, alter geometry, nest parts or invoke a slicer.
+
 Setup improvements add read-only environment/workflow diagnostics, Python 3.10
 combined-failure compatibility, a concise canonical skill router, clean release
 tooling and bounded native-acceptance gates. They do not update existing

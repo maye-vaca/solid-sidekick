@@ -20,6 +20,7 @@ def create_project(destination):
         for name in ("__init__.py", "assembly.py", "geometry.py", "viewer.py", "scene.py",
                      "embedded.py", "validation.py", "preview.py", "revision.py", "timing.py", "review.py",
                      "regions.py", "incremental.py", "drawing.py", "checkpoint.py", "construction.py",
+                     "manufacturing.py",
                      "review_server.py", "__main__.py", "status.py", "doctor.py", "errors.py")
     ] + [foundation / name for name in (
         "requirements.txt", "dependency-baselines.json",
