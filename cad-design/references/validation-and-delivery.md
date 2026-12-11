@@ -23,6 +23,7 @@ fit is disclosed uncertainty, not by itself a reason to block a useful trial.
 | Motion | Geometry at relevant positions or a justified swept check, not just the final pose |
 | STL | Reload and measure bounds/scale in mm, including a small detailed part |
 | GLB | Preflight float32 precision; reload physical solids, triangle geometry, finishes and named placements in metres |
+| Optional 3MF companion | Check actual ZIP/XML, mm units, physical part/instance identity, explicit print transforms, geometry and source/evidence binding |
 | Viewer | Visible geometry, useful camera, selection/visibility controls and no rendering error |
 | Portability | Build/export from a fresh project location without original-session paths |
 
@@ -192,6 +193,16 @@ Do not claim its entire multi-file publication is atomic.
 Source inputs may be in inches but convert once at the model boundary. Do not
 scale an already-normalized `Part` or `Placement` a second time.
 Do not call STL "editable parametric CAD"; edit Python parameters and rebuild.
+
+### Optional print-oriented delivery
+
+Keep print poses separate from approved geometry and assembly placement.
+[Manufacturing delivery](manufacturing-export.md) adds an opt-in 3MF companion
+in a fresh destination, not a new default `Assembly.export` output. Its exact
+source/plan/hash binding and serialized geometry checks do not change existing
+qualification or turn omitted browser checks into a pass. Current recorded
+approval and qualification are required; neither certifies fabrication.
+No automatic geometry changes, bed placement, nesting or slicer execution occur.
 
 ## Input provenance in generated outputs
 

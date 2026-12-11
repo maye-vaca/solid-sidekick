@@ -40,6 +40,7 @@ See [environment doctor/baselines](references/environment-doctor.md) and
 - Threaded bores: `cadkit.geometry.internal_thread_tool` supplies a 64-bit,
   simplified right-hand 60-degree cutter; see the public API for fit limits.
 - [Validation and delivery](references/validation-and-delivery.md): checks, output contract and limits.
+- [Manufacturing delivery](references/manufacturing-export.md): explicit print poses and source-bound 3MF companions, not fabrication qualification.
 - [CLI runner](references/cli-runner.md): standalone discovery, owned-process cleanup, writer exclusion, deadlines and one verified bounded resume.
 - [Revision evaluation](references/revision-evaluation.md): real multi-turn scenarios, findings and limits.
 - [Improvement actions](references/improvement-actions.md): Nuvi lessons, implemented guidance/runner changes, prioritized engineering actions and fresh behavioural acceptance cases.

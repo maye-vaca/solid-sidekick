@@ -122,6 +122,40 @@ scale fails explicitly; print actual size, never fit-to-page.
 Projection/section dimensions are overall extents. Axonometric outlines have
 no hidden-line removal; drawings remain concept-only, not fabrication approval.
 
+## Optional print orientation and 3MF
+
+After actual sourced approval of the current revision/stage is recorded in the
+brief and the source is qualified, `cadkit.manufacturing` can create a separate
+3MF delivery. The starter has no user approval; do not invent one. Existing
+STL/GLB geometry, assembly placements, review and qualification are not changed.
+No browser, model rebuild, geometry editing, nesting or slicer execution occurs.
+
+Save `print-plan.json` with exactly `schema_version` (integer 1), `revision`
+(the whole current manifest `revision` object), `source_manifest_sha256`
+(SHA256 of the current `output\manifest.json` bytes), `units` (`mm`) and
+`instances`. Every physical instance must appear exactly once as an object with
+`id`, `translation_mm` (three finite numbers), `rotation_deg` (three finite
+X/Y/Z Euler degrees) and `source` (actual pose-decision provenance).
+The pose rotates local part geometry then translates into print space; it does
+not compose with assembly placement. Zero rotation must be explicit, not
+omitted. All six starter instances need poses if this example is being tested;
+finish regions are not physical instances.
+
+```powershell
+python -m cadkit.manufacturing --plan .\print-plan.json --output .\delivery-01
+python -m cadkit.manufacturing --plan .\print-plan.json --verify .\delivery-01
+```
+
+Choose a new folder outside the source exports. It contains `print.3mf` and
+`delivery-state.json`; the package embeds part/instance identities, original
+assembly and explicit print transforms, current approval, plan and
+source/evidence hashes. Verification checks actual ZIP/XML, mm units, geometry,
+counts and transforms as well as hashes. Changed source/exports, missing poses,
+disconnected physical parts or stale qualification fail. A geometry-only
+qualification stays geometry-only; delivery checks are not fabrication approval
+or slicer acceptance. No bed, support, collision, material/process or physical
+fit checks are performed; finish colors remain provenance, not material setup.
+
 ## Revision identity and handoff
 
 The brief's `revision` block records ID, parent/ancestors, requested delta,
