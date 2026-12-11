@@ -369,4 +369,6 @@ record bounded host/model runs and retain failed attempts, separating behavior,
 geometry, native execution, recovery and user Apply. Without suitable native
 evidence, the native gate exits nonzero with explicit unverified/blocked
 outcomes; mocks and automated installs cannot pass it.
-With runtime dependencies, use `cad-design\README.md` for CAD suites.
+With runtime dependencies, use `cad-design\README.md` for CAD suites. GitHub
+Actions automates the suitable package/runtime checks, not a model conversation
+or a permission bypass.

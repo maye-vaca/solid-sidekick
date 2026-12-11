@@ -16,7 +16,7 @@ must be individually reviewed and added. Inventory refresh rehashes existing
 entries and explicit additions only, writing only the root inventory:
 
 ```powershell
-python tools\release.py inventory --root . --include tools/release.py --include tools/native_acceptance.py --include tests/test_release_tools.py --include tests/test_native_acceptance.py --include cad-design/references/release-checks.md --include cad-design/references/native-acceptance.md
+python tools\release.py inventory --root . --include tools/release.py --include tools/native_acceptance.py --include tests/test_release_tools.py --include tests/test_native_acceptance.py --include .github/workflows/release-check.yml --include cad-design/references/release-checks.md --include cad-design/references/native-acceptance.md
 ```
 
 Inventory entry names use portable `/` separators, even on Windows; command
@@ -68,7 +68,20 @@ The receipt itself would need separately approved regeneration after migration;
 the preview never pretends that has happened. Use a fresh workspace for actual
 installation, and review/back up customizations before any separate migration.
 
-## Native release gate
+## Actions and release gate
+
+`.github/workflows/release-check.yml` builds the inventory and exercises clean
+package tests on Windows and Ubuntu with Python 3.10/3.12, without CAD
+dependencies. A separate Ubuntu runtime job explicitly installs the declared
+requirements and runs foundation/workflow regressions on Python 3.10/3.12.
+These are CI targets, **not claims of already-tested dependency combinations or
+native environments**; no successful run is asserted by adding the workflow.
+The job uploads its candidate, packaging checks and native qualification even
+on failure. Default CI accepts a blocked native report **only as packaging CI**;
+manual `require_native=true` fails closed without passing operator evidence.
+There is deliberately no automatically generated native evidence in CI.
+Historical inventory inconsistencies surface as failures; CI does not rehash
+or rewrite historical artifacts to turn them green.
 
 ```powershell
 python tools\native_acceptance.py gate --package .release\candidate --output .release\qualification-unverified.json
