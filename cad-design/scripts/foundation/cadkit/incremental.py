@@ -47,7 +47,10 @@ def writer(root):
             path.unlink()
         except (OSError, ValueError) as error:
             if primary is not None:
-                primary.add_note(f"Revision writer cleanup also failed: {error}")
+                if callable(add_note := getattr(primary, "add_note", None)):
+                    add_note(f"Revision writer cleanup also failed: {error}")
+                else:
+                    raise primary from error
             else:
                 raise
 
@@ -268,7 +271,10 @@ def execute(args):
                            {"status": "failed", "error": str(error), "revision": expected["identity"],
                             "note": "The advanced brief is retained for diagnosis; no qualified handoff exists."})
             except (OSError, ValueError) as evidence_error:
-                error.add_note(f"Failure evidence also could not be written: {evidence_error}")
+                if callable(add_note := getattr(error, "add_note", None)):
+                    add_note(f"Failure evidence also could not be written: {evidence_error}")
+                else:
+                    raise error from evidence_error
             raise
 
 

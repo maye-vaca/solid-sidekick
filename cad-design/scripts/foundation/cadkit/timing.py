@@ -31,7 +31,10 @@ def stage(name):
         try:
             emit("failed", elapsed_seconds=span["elapsed_seconds"], error_type=type(error).__name__)
         except OSError as timing_error:
-            error.add_note(f"Stage evidence also failed: {timing_error}")
+            if callable(add_note := getattr(error, "add_note", None)):
+                add_note(f"Stage evidence also failed: {timing_error}")
+            else:
+                raise error from timing_error
         raise
     else:
         span["elapsed_seconds"] = time.perf_counter()-started

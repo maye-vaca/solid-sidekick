@@ -278,6 +278,9 @@ the default viewer.
 design. Use its generated README for rebuild commands. Its qualification and
 timings are historical evidence, not fresh execution on your machine.
 
+The Python minimum remains 3.10; secondary cleanup/telemetry errors no longer
+depend on Python 3.11 exception notes to preserve the primary failure.
+
 ## Try review without an assistant or Python
 
 Extract the entire ZIP, then open

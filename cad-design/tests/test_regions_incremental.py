@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -15,6 +16,7 @@ import new_project
 from cadkit import Assembly, Instance, Part, Placement, VisualRegion
 from cadkit.assembly import solid_mesh
 from cadkit.geometry import box, cylinder
+from cadkit import incremental
 from cadkit.revision import advance_revision, make_snapshot, verify_export
 from cadkit.validation import Context, check_browser, check_exports
 
@@ -122,6 +124,53 @@ class RegionTests(unittest.TestCase):
 
 
 class IncrementalTests(unittest.TestCase):
+    def test_primary_error_survives_cleanup_and_failure_evidence_errors_without_exception_notes(self):
+        class Python310Error(ValueError):
+            @property
+            def add_note(self):
+                raise AttributeError("add_note is unavailable on Python 3.10")
+
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            for error_type in (ValueError, Python310Error):
+                with self.subTest(error_type=error_type.__name__, phase="writer_cleanup"):
+                    primary = error_type("model failed")
+                    cleanup = OSError("lock cleanup failed")
+                    with patch.object(Path, "unlink", side_effect=cleanup):
+                        with self.assertRaises(ValueError) as failure:
+                            with incremental.writer(root):
+                                raise primary
+                    self.assertIs(failure.exception, primary)
+                    if callable(getattr(primary, "add_note", None)):
+                        self.assertIn("Revision writer cleanup also failed: lock cleanup failed", primary.__notes__)
+                    else:
+                        self.assertFalse(hasattr(primary, "__notes__"))
+                        self.assertIs(primary.__cause__, cleanup)
+                    (root / ".cadkit-revision-owner.json").unlink()
+
+            for name in ("model.py", "checks.py"):
+                (root / name).write_text("", encoding="utf-8")
+            (root / "design_brief.json").write_text(json.dumps(brief()), encoding="utf-8")
+            args = type("Args", (), {"command": "qualify", "output": root / "output", "browser": None})()
+            for error_type in (ValueError, Python310Error):
+                with self.subTest(error_type=error_type.__name__, phase="failure_evidence"):
+                    primary = error_type("qualification failed")
+                    evidence = OSError("failure evidence unavailable")
+                    with patch.object(incremental.Path, "cwd", return_value=root), patch.object(
+                            incremental, "source_binding", return_value={}), patch.object(
+                            incremental, "retire_qualification", side_effect=primary), patch.object(
+                            incremental, "write_json", side_effect=evidence):
+                        with self.assertRaises(ValueError) as failure:
+                            incremental.execute(args)
+                    self.assertIs(failure.exception, primary)
+                    if callable(getattr(primary, "add_note", None)):
+                        self.assertIn("Failure evidence also could not be written: failure evidence unavailable",
+                                      primary.__notes__)
+                    else:
+                        self.assertFalse(hasattr(primary, "__notes__"))
+                        self.assertIs(primary.__cause__, evidence)
+                    self.assertFalse((root / ".cadkit-revision-owner.json").exists())
+
     @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Full-tier replay requires actual browser checks")
     def test_unsorted_multi_fact_and_decision_patch_survives_saved_snapshot_and_handoff(self):
         with tempfile.TemporaryDirectory() as directory:

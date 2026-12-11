@@ -81,6 +81,65 @@ emit("assistant.message",content="done")
 
 
 class RunnerTests(unittest.TestCase):
+    def test_primary_error_survives_failed_persistence_without_exception_notes(self):
+        class Python310Error(ValueError):
+            @property
+            def add_note(self):
+                raise AttributeError("add_note is unavailable on Python 3.10")
+
+        for error_type in (ValueError, Python310Error):
+            with self.subTest(error_type=error_type.__name__):
+                primary = error_type("runner failed")
+                persistence = OSError("evidence unavailable")
+                with patch.object(Path, "write_text", side_effect=persistence):
+                    with self.assertRaises(ValueError) as failure:
+                        runner.persist_result(Path("run-summary.json"), {"status": "failed"}, primary)
+                self.assertIs(failure.exception, primary)
+                self.assertIs(primary.__cause__, persistence)
+                if callable(getattr(primary, "add_note", None)):
+                    self.assertIn("Could not persist failure evidence: evidence unavailable", primary.__notes__)
+                else:
+                    self.assertFalse(hasattr(primary, "__notes__"))
+
+    def test_writer_release_and_report_errors_preserve_primary_without_exception_notes(self):
+        class Python310Error(OSError):
+            @property
+            def add_note(self):
+                raise AttributeError("add_note is unavailable on Python 3.10")
+
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            options = self.options(root, "ok")
+            options.evidence.mkdir()
+            for error_type in (OSError, Python310Error):
+                for has_primary in (False, True):
+                    with self.subTest(error_type=error_type.__name__, has_primary=has_primary):
+                        primary = error_type("runner failed") if has_primary else None
+                        release = error_type("lock release failed")
+                        report = OSError("report unavailable")
+                        lease = runner.WriterLease(options)
+                        with patch.object(Path, "unlink", side_effect=release), patch.object(
+                                Path, "write_text", side_effect=report):
+                            with self.assertRaises(OSError) as failure:
+                                with lease:
+                                    if primary is not None:
+                                        raise primary
+                        self.assertIs(failure.exception, primary if has_primary else release)
+                        self.assertFalse(lease.safe)
+                        if callable(getattr(release, "add_note", None)):
+                            self.assertIn("Could not persist ownership-release failure: report unavailable",
+                                          release.__notes__)
+                            if primary is not None:
+                                self.assertIn("Writer ownership release also failed: lock release failed",
+                                              primary.__notes__)
+                        else:
+                            self.assertFalse(hasattr(release, "__notes__"))
+                            self.assertIs(release.__cause__, report)
+                            if primary is not None:
+                                self.assertFalse(hasattr(primary, "__notes__"))
+                                self.assertIs(primary.__cause__, release)
+                        (root / ".cad-runner-owner.json").unlink()
+
     def options(self, root, scenario):
         (root / "scenario").write_text(scenario)
         prompt = root / "request.txt"

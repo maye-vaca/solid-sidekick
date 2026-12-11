@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 import zipfile
 
 from test_revision import ROOT, brief, fixture
@@ -23,6 +23,30 @@ from cadkit.validation import Context, check_exports
 
 
 class TimingTests(unittest.TestCase):
+    def test_primary_error_survives_failed_stage_evidence_without_exception_notes(self):
+        class Python310Error(ValueError):
+            @property
+            def add_note(self):
+                raise AttributeError("add_note is unavailable on Python 3.10")
+
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            path = Path(directory) / "stages.jsonl"
+            for error_type in (ValueError, Python310Error):
+                with self.subTest(error_type=error_type.__name__):
+                    primary = error_type("geometry failure")
+                    telemetry = OSError("stage evidence unavailable")
+                    with patch.dict(os.environ, {"CADKIT_STAGE_FILE": str(path)}), patch.object(
+                            Path, "open", side_effect=[mock_open().return_value, telemetry]):
+                        with self.assertRaises(ValueError) as failure:
+                            with stage("geometry"):
+                                raise primary
+                    self.assertIs(failure.exception, primary)
+                    if callable(getattr(primary, "add_note", None)):
+                        self.assertIn("Stage evidence also failed: stage evidence unavailable", primary.__notes__)
+                    else:
+                        self.assertFalse(hasattr(primary, "__notes__"))
+                        self.assertIs(primary.__cause__, telemetry)
+
     def test_runner_collects_real_cad_tool_stages_and_does_not_invent_visible_preview(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
