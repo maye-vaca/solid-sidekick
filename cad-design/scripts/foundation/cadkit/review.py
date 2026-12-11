@@ -23,8 +23,9 @@ BRIDGE = r'''
 .mesh-section-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .mesh-section-controls input[type=number]{width:14ch;max-width:100%}
 .mesh-section-controls select,.mesh-section-controls input[type=number]{min-height:36px;font:inherit}
-#mesh-section-profile{display:block;width:100%;height:180px;border:1px solid #8da7b8;background:#101923}
-#mesh-section-error{color:#ffd080}
+#mesh-section-profile{display:block;width:100%;height:180px;border:1px solid #8a9bad;
+border-radius:8px;background:#f0f3f6}
+#mesh-section-error{color:#9b2424}
 </style>
 <script>
 let quiet=false,initialized=false,lastAnnounced=null;
@@ -61,7 +62,7 @@ Section lines are overlays and may appear through surfaces.</p>
 <svg id="mesh-section-profile" role="img" aria-labelledby="mesh-section-title mesh-section-description"
 viewBox="0 0 1 1"><title id="mesh-section-title">Mesh section profile</title>
 <desc id="mesh-section-description"></desc>
-<path id="mesh-section-path" fill="none" stroke="#70d7e9" stroke-width="2"
+<path id="mesh-section-path" fill="none" stroke="#2467a4" stroke-width="2"
 vector-effect="non-scaling-stroke"/></svg></div></details>`;
 el("navigation-controls").after(inspectionTools);
 function sectionMidpoint(axis){
@@ -74,12 +75,12 @@ canvas.setAttribute("aria-describedby",canvas.getAttribute("aria-describedby")+"
 const inspectionOverlay=document.createElementNS("http://www.w3.org/2000/svg","svg");
 inspectionOverlay.setAttribute("class","mesh-inspection-overlay");
 inspectionOverlay.setAttribute("aria-hidden","true");
-inspectionOverlay.innerHTML=`<path id="mesh-section-overlay" stroke="#70d7e9" stroke-width="2" fill="none"/>
-<path id="mesh-inspection-cross" stroke="#70d7e9" stroke-width="2" fill="none"/>
-<line id="mesh-inspection-line" stroke="#ffd080" stroke-width="2"/>
-<g id="mesh-inspection-a"><circle r="5" fill="#ffd080" stroke="#101923" stroke-width="2"/>
+inspectionOverlay.innerHTML=`<path id="mesh-section-overlay" stroke="#2467a4" stroke-width="2" fill="none"/>
+<path id="mesh-inspection-cross" stroke="#2467a4" stroke-width="2" fill="none"/>
+<line id="mesh-inspection-line" stroke="#a65c00" stroke-width="2"/>
+<g id="mesh-inspection-a"><circle r="5" fill="#ffc45c" stroke="#101923" stroke-width="2"/>
 <text x="9" y="-9" fill="white" stroke="#101923" stroke-width="3" paint-order="stroke">A</text></g>
-<g id="mesh-inspection-b"><circle r="5" fill="#ffd080" stroke="#101923" stroke-width="2"/>
+<g id="mesh-inspection-b"><circle r="5" fill="#ffc45c" stroke="#101923" stroke-width="2"/>
 <text x="9" y="-9" fill="white" stroke="#101923" stroke-width="3" paint-order="stroke">B</text></g>`;
 canvas.parentElement.style.position="relative";
 canvas.after(inspectionOverlay);
@@ -352,33 +353,37 @@ PAGE = r'''<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>CAD revision review</title>
 <style>
 *{box-sizing:border-box}[hidden]{display:none!important}
-html{color-scheme:dark}
-body{margin:0;background:#101923;color:#edf3f7;font:14px/1.5 system-ui}
-header{padding:20px 24px 12px;border-bottom:1px solid #354b5b}
-h1{font-size:clamp(20px,3vw,28px);line-height:1.25;margin:0;overflow-wrap:anywhere}
-p{margin:8px 0;overflow-wrap:anywhere}.muted{color:#b9c9d3}
+html{color-scheme:light}
+body{margin:0;background:#f0f3f6;color:#17212e;font:14px/1.5 system-ui}
+header{padding:18px 24px 12px;display:flex;flex-wrap:wrap;gap:6px 20px;align-items:flex-start}
+h1{font-size:21px;line-height:1.3;margin:0;overflow-wrap:anywhere;min-width:0}
+p{margin:6px 0;overflow-wrap:anywhere}.muted{color:#526174}
+header>.heading,header>p,header>details[open],#comparison-controls{flex-basis:100%}
+header>.muted{font-size:12px;margin:0}
 .heading,.toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.heading{justify-content:space-between}.toolbar{margin-top:12px}
+.heading{justify-content:space-between}
+.toolbar{padding:4px 10px;background:#fff;border:1px solid #d5dce3;border-radius:10px}
 button,input,summary{font:inherit}button,summary,.compare-option{min-height:36px}
-button{background:#263e50;color:#edf3f7;border:1px solid #8da7b8;border-radius:6px;
-padding:7px 12px;cursor:pointer}button:hover{background:#36536a}
+button{background:#fff;color:#24374a;border:1px solid #8a9bad;border-radius:7px;
+padding:7px 12px;cursor:pointer}button:hover{background:#e8f0f8}
 button:disabled{opacity:.55;cursor:not-allowed}
-:focus-visible{outline:3px solid #70d7e9;outline-offset:3px}
-summary{cursor:pointer;padding:7px 0;width:fit-content}
+:focus-visible{outline:3px solid #2467a4;outline-offset:3px}
+summary{cursor:pointer;padding:7px 0;width:fit-content;color:#24374a}
 details{min-width:0}details[open]{margin-bottom:8px}
 .compare-option{display:inline-flex;align-items:center;gap:8px}
-input[type=checkbox]{width:24px;height:24px;accent-color:#70d7e9}
+input[type=checkbox]{width:24px;height:24px;accent-color:#2467a4}
 input[type=file]{display:block;width:100%;max-width:100%;padding:8px 0}
 .update-actions label{min-width:0;max-width:100%}
 .update-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.badge{font-size:12px;color:#b9c9d3;border:1px solid #8da7b8;border-radius:99px;padding:4px 10px}
-#message{color:#ffd080;white-space:pre-wrap}#message:empty{margin:0}
+.badge{font-size:12px;color:#526174;background:#fff;border:1px solid #8a9bad;
+border-radius:99px;padding:4px 10px}
+#message{color:#805000;white-space:pre-wrap}#message:empty{margin:0}
 .views{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:12px 16px}
 .views.comparing{grid-template-columns:repeat(2,minmax(0,1fr))}
 .views section{min-width:0}iframe{display:block;width:100%;height:max(620px,calc(100dvh - 190px));
-border:1px solid #58758b;border-radius:10px;background:#101923}
-h2{font-size:13px;font-weight:600;color:#b9c9d3;margin:0 0 8px}
-.skip{position:absolute;top:-100px;left:12px;background:#edf3f7;color:#101923;padding:10px;z-index:2}
+border:1px solid #d5dce3;border-radius:12px;background:#f0f3f6}
+h2{font-size:12px;font-weight:600;color:#526174;margin:0 0 8px}
+.skip{position:absolute;top:-100px;left:12px;background:#fff;color:#17212e;padding:10px;z-index:2}
 .skip:focus{top:8px}
 @media(max-width:900px){.views.comparing{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:480px){header{padding:16px 12px 10px}.views{padding:10px 8px}}

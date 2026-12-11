@@ -210,6 +210,8 @@ class ReviewTests(unittest.TestCase):
                 page.frame(name="previous").wait_for_function("typeof initialized!=='undefined' && initialized")
                 self.assertTrue(compare.is_checked())
                 self.assertTrue(page.locator("#previous-panel").is_visible())
+                current.locator("#mesh-inspection").evaluate("e=>e.open=true")
+                current.locator("#mesh-section").evaluate("e=>e.open=true")
 
                 def contrast(foreground, background):
                     def luminance(color):
@@ -253,6 +255,13 @@ class ReviewTests(unittest.TestCase):
                         frame.add_style_tag(content="*{line-height:1.5!important;letter-spacing:.12em!important;"
                                                    "word-spacing:.16em!important}p{margin-bottom:2em!important}")
                         self.assertTrue(frame.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+                    layout = current.evaluate("""()=>{
+                        const box=s=>document.querySelector(s).getBoundingClientRect();
+                        const model=box(".viewport"),tray=box(".toolbar");
+                        return {height:model.height,below:tray.top>=model.bottom};
+                    }""")
+                    self.assertGreaterEqual(layout["height"], 300)
+                    self.assertTrue(layout["below"], layout)
                     compare.uncheck()
                     self.assertTrue(page.locator("#previous-panel").is_hidden())
                     compare.check()

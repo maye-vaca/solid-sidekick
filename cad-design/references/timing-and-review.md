@@ -89,6 +89,15 @@ file-loading controls remain available under **Review details and updates**.
 Staging an update opens that disclosure but does not apply the revision.
 The short unchecked-snapshot and concept/fit/safety caveats remain visible.
 
+Fresh lightweight exports use a pale neutral canvas, dark text and restrained
+blue controls. The compact view-control tray sits below, not over, the model;
+components stay alongside it on wide screens and follow the tray on narrow
+screens. Expanded notes and inspection tools take normal document space rather
+than covering geometry. Long names and controls wrap, with scrolling available
+for larger component lists. This presentation is included in newly scaffolded
+projects; existing historical exports are not rewritten. Rendering, units,
+offline single-file packaging and the optional backend contract are unchanged.
+
 Both views use one physical-mm orthographic frame, not independently
 normalized fits. Camera, zoom, pan and component-ID visibility synchronize.
 Presets deliberately reset the shared camera. Ordinary interaction does not.

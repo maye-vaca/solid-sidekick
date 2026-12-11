@@ -31,7 +31,7 @@ class BrowserTests(unittest.TestCase):
                         check_browser(output, 1, os.environ["CADKIT_BROWSER"])
                     viewer.write_text(
                         text.replace("gl.drawArrays(", "if(false)gl.drawArrays(")
-                        .replace("gl.clearColor(.063,.098,.137,1)", "gl.clearColor(1,0,0,1)"),
+                        .replace("gl.clearColor(240/255,243/255,246/255,1)", "gl.clearColor(1,0,0,1)"),
                         encoding="utf-8")
                     with self.assertRaisesRegex(ValueError, "no meaningful raster geometry"):
                         check_browser(output, 1, os.environ["CADKIT_BROWSER"])

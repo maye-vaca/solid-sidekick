@@ -60,48 +60,62 @@ HTML = r'''<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>STL component viewer</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#101923;color:#edf3f7;font:14px system-ui}
-html{color-scheme:dark}
-header{padding:16px 20px}h1{font-size:22px;margin:0 0 6px}p{margin:6px 0;color:#b9c9d3}
-button,input{font:inherit}button{background:#263e50;color:#edf3f7;border:1px solid #58758b;
-border-radius:5px;padding:7px 10px;cursor:pointer}button:hover{background:#36536a}
-:focus-visible{outline:3px solid #70d7e9;outline-offset:3px}
-button{min-height:36px;border-color:#8da7b8}
-input[type=checkbox]{width:24px;height:24px;accent-color:#70d7e9}
-summary{cursor:pointer}details{margin-top:8px}#assumptions{overflow-wrap:anywhere}
-summary{min-height:36px;padding:7px 0;width:fit-content}
-header h1{overflow-wrap:anywhere}.embedded header{padding:8px 16px;display:flex;
-flex-wrap:wrap;gap:4px 20px;align-items:flex-start}
-.embedded header details{margin:0;min-width:0}.embedded header details[open]{flex-basis:100%}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html{color-scheme:light}
+body{margin:0;background:#f0f3f6;color:#17212e;font:14px/1.5 system-ui}
+header{padding:18px 24px 12px;display:flex;flex-wrap:wrap;gap:0 20px;align-items:flex-start}
+h1{font-size:21px;line-height:1.3;margin:0;flex-basis:100%}
+p{margin:6px 0;color:#526174}.caveat{flex-basis:100%;font-size:12px}
+button,input,select{font:inherit}
+button{background:#fff;color:#24374a;border:1px solid #8a9bad;border-radius:7px;
+padding:7px 10px;min-height:36px;cursor:pointer}button:hover{background:#e8f0f8}
+button:disabled{opacity:.55;cursor:not-allowed}
+button[aria-pressed=true]{background:#e3effb;border-color:#2467a4;color:#174e83}
+:focus-visible{outline:3px solid #2467a4;outline-offset:3px}
+input[type=checkbox]{width:24px;height:24px;accent-color:#2467a4}
+input[type=number],select{background:#fff;color:#24374a;border:1px solid #8a9bad;border-radius:5px}
+summary{cursor:pointer;min-height:36px;padding:7px 0;width:fit-content;color:#24374a}
+details{min-width:0}header details[open]{flex-basis:100%}
+#assumptions,header h1,#model-details p{overflow-wrap:anywhere}
+.embedded header{padding:6px 16px}
 .embedded .caveat{display:none}
-.embedded .viewport{height:68vh;min-height:400px}.embedded aside{height:68vh}
-#model-details p{overflow-wrap:anywhere}#navigation-controls{margin:0}
-#navigation-controls .actions{max-width:650px}
-.skip{position:absolute;top:-100px;left:12px;background:#edf3f7;color:#101923;padding:10px;z-index:2}
+#navigation-controls{margin:0}#navigation-controls .actions{max-width:650px}
+.skip{position:absolute;top:-100px;left:12px;background:#fff;color:#17212e;padding:10px;z-index:2}
 .skip:focus{top:8px}.sr-only,.embedded header h1{position:absolute;width:1px;height:1px;padding:0;margin:-1px;
 overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 details .collapse-label{display:none}details[open] .expand-label{display:none}
 details[open] .collapse-label{display:inline}
-.toolbar{display:flex;flex-wrap:wrap;gap:7px;padding:0 20px 12px}
-main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:12px;padding:0 20px 20px}
-.viewport{height:74vh;min-height:450px;background:#101923;border:1px solid #8da7b8;
-border-radius:8px;overflow:hidden}canvas{width:100%;height:100%;display:block;touch-action:none}
-.viewport:focus-within{outline:3px solid #70d7e9;outline-offset:3px}
-aside{display:flex;flex-direction:column;min-height:0;height:74vh;min-width:0;background:#172634;
-border:1px solid #354b5b;border-radius:8px;padding:12px}aside h2{font-size:16px;margin:0 0 8px}
-#search{background:#101923;color:#edf3f7;border:1px solid #8da7b8;border-radius:4px;
+.toolbar{grid-area:controls;display:flex;flex-wrap:wrap;align-items:flex-start;gap:7px;
+padding:12px 14px;background:#fff;border:1px solid #d5dce3;border-radius:12px;
+box-shadow:0 4px 20px #18283a0c}
+.toolbar details[open]{flex-basis:100%}
+main{display:grid;grid-template-columns:minmax(0,1fr) 280px;
+grid-template-areas:"model components" "controls components";gap:12px;padding:0 24px 20px}
+.viewport{grid-area:model;height:clamp(320px,calc(100dvh - 250px),900px);min-width:0;
+background:#f0f3f6;border:1px solid #d5dce3;border-radius:12px;overflow:hidden}
+canvas{width:100%;height:100%;display:block;touch-action:none}
+.viewport:focus-within{outline:3px solid #2467a4;outline-offset:3px}
+.embedded .viewport{height:clamp(320px,calc(100dvh - 145px),900px)}
+aside{grid-area:components;display:flex;flex-direction:column;min-height:0;
+max-height:calc(100dvh - 150px);min-width:0;overflow:auto;background:#fff;
+border:1px solid #d5dce3;border-radius:12px;padding:14px}
+aside h2{font-size:14px;margin:0 0 8px;color:#24374a}
+#search{background:#fff;color:#17212e;border:1px solid #8a9bad;border-radius:6px;
 padding:8px;width:100%}.actions{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0}
-#search::placeholder{color:#b9c9d3;opacity:1}
-.actions button{padding:6px;font-size:13px}#components{overflow:auto;flex:1}
+#search::placeholder{color:#526174;opacity:1}
+.actions button{padding:6px;font-size:13px}#components{overflow:auto;flex:1;min-height:100px}
 .part{display:flex;align-items:center;gap:7px;border-radius:4px;padding:3px}
-.part[hidden]{display:none}.part.selected{background:#305467}.part input{flex:none}.part button{border:0;background:none;
+.part[hidden]{display:none}.part.selected{background:#e3effb}.part input{flex:none}.part button{border:0;background:none;
 padding:6px 2px;text-align:left;overflow-wrap:anywhere;min-width:0;flex:1}
 .swatch{width:10px;height:10px;border:1px solid #c9d1d7;flex:none}
 #selected,#status,#filterStatus{font-size:12px;overflow-wrap:anywhere}#selected{margin:10px 0 0}
-#error{background:#5e2027;color:#fff;padding:14px 20px;white-space:pre-wrap}
-@media(max-width:850px){main{grid-template-columns:minmax(0,1fr);padding:0 10px 10px}
-.viewport,.embedded .viewport{height:60vh;min-height:300px}aside,.embedded aside{height:320px}
-.toolbar{padding:0 10px 10px}}
+#error{background:#fff0ee;color:#9b2424;border:1px solid #be4646;
+padding:14px 20px;margin:0 16px 12px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:850px){header{padding:16px 12px 8px}
+main{grid-template-columns:minmax(0,1fr);grid-template-areas:"model" "controls" "components";
+padding:0 10px 12px}
+.viewport,.embedded .viewport{height:clamp(300px,55dvh,600px)}
+aside,.embedded aside{height:320px;max-height:none}.toolbar{padding:10px}}
 @media(forced-colors:active){button,#search,.viewport,aside{border-color:CanvasText}
 :focus-visible{outline-color:Highlight}.part.selected{outline:2px solid Highlight}}
 </style></head><body>
@@ -115,7 +129,12 @@ padding:6px 2px;text-align:left;overflow-wrap:anywhere;min-width:0;flex:1}
 <span class="expand-label"> - Read more</span><span class="collapse-label"> - Collapse</span></summary>
 <p id="assumptions"></p></details></header>
 <div id="error" role="alert" hidden></div>
-<div class="toolbar">
+<main id="model-main" tabindex="-1"><div class="viewport"><canvas id="view" tabindex="0" role="img"
+aria-label="Interactive 3D model" aria-describedby="canvas-help">3D model preview.
+Component names, dimensions and materials are available in the Components panel.</canvas></div>
+<p id="canvas-help" class="sr-only">Arrow keys orbit. Shift and arrows pan. Plus and minus zoom.
+Home fits visible components. Equivalent buttons are under Move / zoom.</p>
+<div class="toolbar" role="group" aria-label="Model view controls">
 <button id="iso">Assembly / isometric</button><button id="top">Top</button>
 <button id="front">Front</button><button id="side">Side</button>
 <button id="under">Underside</button><button id="fit">Fit visible</button>
@@ -130,11 +149,6 @@ On the model, arrow keys orbit, Shift + arrows pan, + / - zoom, and Home fits.</
 <button data-camera="in">Zoom in</button><button data-camera="out">Zoom out</button>
 </div></details>
 </div>
-<main id="model-main" tabindex="-1"><div class="viewport"><canvas id="view" tabindex="0" role="img"
-aria-label="Interactive 3D model" aria-describedby="canvas-help">3D model preview.
-Component names, dimensions and materials are available in the Components panel.</canvas></div>
-<p id="canvas-help" class="sr-only">Arrow keys orbit. Shift and arrows pan. Plus and minus zoom.
-Home fits visible components. Equivalent buttons are under Move / zoom.</p>
 <aside><h2>Components</h2><input id="search" type="search" placeholder="Filter filenames"
 aria-label="Filter component filenames">
 <div class="actions"><button id="showAll">Show all</button><button id="hideAll">Hide all</button>
@@ -208,7 +222,7 @@ const ratio=Math.min(devicePixelRatio||1,2);
 const targetWidth=Math.round(width*ratio),targetHeight=Math.round(height*ratio);
 if(canvas.width!==targetWidth||canvas.height!==targetHeight){
 canvas.width=targetWidth;canvas.height=targetHeight;}
-gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(.063,.098,.137,1);
+gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(240/255,243/255,246/255,1);
 gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
 const scale=Math.min(width,height)/span*zoom;
 gl.uniform3fv(uniforms.center,center);
