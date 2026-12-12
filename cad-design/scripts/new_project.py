@@ -21,14 +21,14 @@ def create_project(destination):
                      "embedded.py", "validation.py", "preview.py", "revision.py", "timing.py", "review.py",
                      "regions.py", "incremental.py", "drawing.py", "checkpoint.py", "construction.py",
                      "manufacturing.py",
-                     "review_server.py", "__main__.py", "status.py", "doctor.py", "errors.py")
+                     "review_server.py", "__main__.py", "status.py", "doctor.py", "errors.py", "fit.py")
     ] + [foundation / name for name in (
         "requirements.txt", "dependency-baselines.json",
         "constraints-cpython-3.12.10-windows-arm64.txt",
     )] + [
         templates / name for name in ("model.py", "design_brief.json", "test_model.py",
                                      "checks.py", "validate.py", "README.md", "drawing-settings.json",
-                                     "serve_review.py")
+                                     "serve_review.py", ".gitignore")
     ]
     for source in required:
         if not source.is_file():

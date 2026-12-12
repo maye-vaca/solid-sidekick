@@ -62,6 +62,13 @@ The new [mechanical-idiom test pieces](examples/mechanical-idioms/README.md)
 provide 14 checked specimens/sets (23 local-part STLs), individual offline
 viewers and a gallery. Their source uses the canonical runtime; physical fit,
 loads, fatigue, sealing and manufacturing suitability remain unverified.
+New projects also support a
+[per-design local physical-fit log](cad-design/templates/README.md#local-physical-fit-trial-log):
+printer/process/material/orientation-specific observations bind to exact tested
+export hashes without changing a design revision. Logs stay outside generated
+output and are gitignored by default; only explicit design adjustments use the
+existing sourced-revision workflow. No automatic compensation or fit
+certification is implied.
 Already-open older review pages without `loadHandoff` retain the supported
 file-chooser path; do not reload their view just to gain the new API.
 

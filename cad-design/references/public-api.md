@@ -14,6 +14,25 @@ and `CADKIT_BROWSER`, when supplied by the host, identify those executables.
 Install requirements only after an actual missing-dependency failure or an
 intentional dependency change. Browser automation additionally uses Playwright.
 
+## Local empirical fit observations
+
+From an updated design project, use the following command to bind a sourced
+physical observation to the exact tested
+tracked export without changing its brief, geometry, revision or files.
+
+```powershell
+python -m cadkit fit record .\trial.json --output .\output
+```
+
+`python -m cadkit fit list` reads the persistent per-design log, including
+historical trials. See [trial JSON and boundaries](../templates/README.md#local-physical-fit-trial-log).
+The gitignored `.cadkit-local\fit-trials` directory is outside generated output,
+not shared toolkit data. Back it up with the design. Hash consistency is not
+physical-fit verification, geometry qualification or authenticated provenance.
+An actual authorized adjustment still uses the existing sourced revision path;
+reference the trial in the correction's source/delta, never auto-promote an
+observed fit to a confirmed nominal dimension.
+
 ## Modeling contract
 
 For an unfamiliar mating/moving/manufacturing feature, use the

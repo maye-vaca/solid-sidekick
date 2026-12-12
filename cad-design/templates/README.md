@@ -219,6 +219,67 @@ use it as the current brief in a fresh context with the same project source.
 Verification rejects changed files and a stale/failed validation report.
 Hashes prove consistency, not the authenticity of approval claims.
 
+## Local physical-fit trial log
+
+Record empirical results for this individual design, not in the toolkit's
+repository or disposable generated output. `python -m cadkit fit record`
+creates a new record under `.cadkit-local\fit-trials`; this directory is
+gitignored by the starter. Keep it with the design and include it in your
+own local backups. Gitignore is not encryption, access control or a backup.
+The tool never edits the model, brief, revision, accepted exports or approval,
+and does not run geometry, a browser or a model provider.
+
+Save an observation JSON outside generated output, for example `trial.json`:
+
+```json
+{
+  "id": "nut-01",
+  "printer": "Your printer and nozzle",
+  "process": "Your actual process/settings; label anything not recorded",
+  "material": "Your material and relevant batch/condition",
+  "orientation": "Thread axis +Z; opening on build plate",
+  "interface": "Nut thread against the identified trial bolt",
+  "source": "Operator bench note identifying the physical trial",
+  "observed_fit": "Starts by hand; binds after two turns",
+  "measurements": [
+    {"name": "engagement", "value": 2, "unit": "turn", "source": "Operator counted turns"}
+  ]
+}
+```
+
+These are illustrative observations, not measured results or recommended
+settings. All fields except `measurements` are required; explicitly state
+unknown context rather than inventing it. Each measurement requires a finite
+numeric value, unit, name and source. Trial IDs are unique, case-insensitively;
+record corrections as a new ID with the previous trial identified in `source`.
+Existing records cannot be replaced by this command.
+
+```powershell
+python -m cadkit fit record .\trial.json --output .\output
+python -m cadkit fit list
+```
+
+Choose the **exact export used for the physical trial**: `--output` is relative
+to the project (default `output`), or an absolute path. `--project` defaults
+to the working directory. Intact historical tracked exports are supported
+even after the current brief advances. The command checks snapshot/manifest
+consistency and every tracked file hash, then retains the tested revision ID,
+brief hash, manifest hash and file hashes. Untracked, missing or tampered
+evidence fails without creating a record. Retain the tested artifacts
+separately for future re-verification; log listing does not reverify them.
+It can still read past observations after output is regenerated or removed.
+
+This is an operator-sourced observation, **not a confirmed design fact**.
+Hash checks neither validate the physical report nor qualify geometry, prove
+approval or certify fit. The command does not require or imply passed software
+validation. No nominal dimension is duplicated as an editable source, no
+clearance is recommended, and nothing adjusts automatically. Only an explicit
+dimension/shape change uses the sourced `cadkit.incremental revise` workflow
+above; cite the relevant trial in that update's source/delta and preserve
+unrelated facts/features. A fit outcome is specific to its recorded context.
+Existing projects/installations are not modified; adopt the updated runtime
+and add `.cadkit-local/` to their ignore rules explicitly when migrating.
+
 ## Validation
 
 `validate.py` runs the project-specific assertions plus shared STL/GLB/manifest
