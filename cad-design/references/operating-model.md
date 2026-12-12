@@ -46,6 +46,12 @@ Carry the agreed prototype purpose, relevant evidence, unresolved physical
 questions and next trial forward in the existing brief's deliverable,
 assumptions and revision record. Use typed blocking decisions only for actual
 unselected consequential choices, not merely because physical fit is untested.
+For empirical results, use the per-design
+[local trial log](../templates/README.md#local-physical-fit-trial-log) when available.
+Logging binds observations to tested export hashes without advancing a design
+revision; only an actual design adjustment uses the sourced revision workflow.
+Keep observed process/material/orientation-specific results distinct from
+confirmed design facts and nominal geometry.
 Resume from those facts instead of inventing stricter acceptance criteria,
 silently relaxing requirements or retrying failed approaches indefinitely.
 Software fixes and unchanged approved work need no new design-choice approval;

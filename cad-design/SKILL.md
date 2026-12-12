@@ -17,6 +17,7 @@ All bundled paths are relative to this file.
 | --- | --- |
 | Existing project orientation | [Status and operating safeguards](references/workflow-status.md#read-only-orientation); run `python -m cadkit status --json` from the project |
 | Environment/setup diagnosis | [Host capabilities](references/host-capabilities.md), then `python -m cadkit doctor --json`; no automatic install/repair |
+| Physical trial feedback | [Local empirical fit log](references/public-api.md#local-empirical-fit-observations); observations do not revise nominal geometry |
 | New model or resume/revision | [Operating model](references/operating-model.md), [workflow safeguards](references/workflow-status.md#detailed-workflow-load-before-modeling-revision-or-publication), and [public API](references/public-api.md) before modeling |
 | Published correction/handoff/recovery | [Tracked revision workflow](references/workflow-status.md#build-show-revise), then [incremental handoff](references/regions-and-incremental.md) and [revision review](references/timing-and-review.md) |
 | Export validation/delivery | [Validation](references/validation-and-delivery.md), plus the workflow safeguards before publication |

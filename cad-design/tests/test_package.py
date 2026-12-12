@@ -233,6 +233,7 @@ class PackageTests(unittest.TestCase):
                 "cadkit/drawing.py", "cadkit/checkpoint.py", "drawing-settings.json",
                 "cadkit/construction.py", "cadkit/manufacturing.py", "cadkit/review_server.py", "serve_review.py",
                 "cadkit/__main__.py", "cadkit/status.py", "cadkit/doctor.py", "cadkit/errors.py",
+                "cadkit/fit.py", ".gitignore",
             }
             self.assertEqual(
                 {p.relative_to(project).as_posix() for p in project.rglob("*") if p.is_file()},
@@ -265,6 +266,27 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(report["status"], "passed" if os.environ.get("CADKIT_BROWSER") else
                              "geometry_passed_browser_not_run")
             self.assertEqual(report["exports"]["stls_reloaded"], 8)
+            trial = root / "trial.json"
+            trial.write_text(json.dumps({
+                "id": "riser-01", "printer": "Fictional printer",
+                "process": "Fictional FFF settings", "material": "Fictional PLA",
+                "orientation": "Upright", "interface": "Riser support against top plate",
+                "source": "Fictional fixture report, no actual physical trial",
+                "observed_fit": "Illustrative snug fit",
+            }), encoding="utf-8")
+            preserved = {p.relative_to(project): (p.read_bytes(), p.stat().st_mtime_ns)
+                         for p in project.rglob("*") if p.is_file()}
+            result = self.run_cli(
+                ["-B", "-S", "-m", "cadkit", "fit", "record", trial,
+                 "--project", project], project)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            logged = json.loads(result.stdout)
+            self.assertEqual(logged["evidence"]["revision"], manifest["revision"])
+            self.assertEqual(logged["evidence"]["manifest_sha256"], digest(output / "manifest.json"))
+            self.assertEqual(logged["evidence"]["files_sha256"], manifest["files_sha256"])
+            self.assertEqual(preserved, {name: ((project / name).read_bytes(),
+                                               (project / name).stat().st_mtime_ns)
+                                         for name in preserved})
             missing = root / "missing exports"
             failed = self.run_cli([project / "validate.py", "--output", missing], root)
             self.assertNotEqual(failed.returncode, 0)
@@ -284,6 +306,49 @@ class PackageTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Brief name", result.stderr)
             self.assertFalse(invalid_output.exists())
+
+    def test_local_fit_log_survives_sourced_incremental_adjustment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = new_project.create_project(root / "design")
+            qualified = self.run_cli(["-m", "cadkit.incremental", "qualify"], project)
+            self.assertEqual(qualified.returncode, 0, qualified.stderr)
+            trial = root / "trial.json"
+            trial.write_text(json.dumps({
+                "id": "riser-01", "printer": "Fictional printer",
+                "process": "Fictional FFF settings", "material": "Fictional PLA",
+                "orientation": "Upright", "interface": "Riser gap against sample",
+                "source": "Fictional fixture report, no actual physical trial",
+                "observed_fit": "Sample does not pass through the gap",
+            }), encoding="utf-8")
+            recorded = self.run_cli(["-B", "-m", "cadkit", "fit", "record", trial], project)
+            self.assertEqual(recorded.returncode, 0, recorded.stderr)
+            record = json.loads(recorded.stdout)
+            log = project / ".cadkit-local" / "fit-trials" / "trial-riser-01.json"
+            log_bytes = log.read_bytes()
+            brief_path = project / "design_brief.json"
+            before = json.loads(brief_path.read_text(encoding="utf-8"))
+            correction = root / "correction.json"
+            fact = dict(before["dimensions"]["gap"], value=45,
+                        source="Explicit fictional choice informed by local trial riser-01",
+                        status="estimated")
+            correction.write_text(json.dumps({"gap": fact}), encoding="utf-8")
+            revised = self.run_cli([
+                "-m", "cadkit.incremental", "revise", "--revision", "fit-02",
+                "--delta", "Explicit trial-informed gap adjustment", "--updates", correction,
+                "--preserve", "dimensions.width", "--preserve", "dimensions.depth",
+            ], project)
+            self.assertEqual(revised.returncode, 0, revised.stderr)
+            after = json.loads(brief_path.read_text(encoding="utf-8"))
+            self.assertEqual(after["revision"]["id"], "fit-02")
+            self.assertEqual(after["dimensions"]["gap"], fact)
+            for name in set(before["dimensions"]) - {"gap"}:
+                self.assertEqual(after["dimensions"][name], before["dimensions"][name])
+            self.assertEqual(log.read_bytes(), log_bytes)
+            listed = self.run_cli(["-B", "-S", "-m", "cadkit", "fit", "list"], project)
+            self.assertEqual(listed.returncode, 0, listed.stderr)
+            self.assertEqual(json.loads(listed.stdout), [record])
+            self.assertEqual(record["evidence"]["revision"]["id"], before["revision"]["id"])
 
     def test_generated_status_matches_real_qualification_and_detects_source_edits(self):
         with tempfile.TemporaryDirectory() as directory:
