@@ -11,17 +11,310 @@ import trimesh
 
 from .revision import canonical, sha256, validate_snapshot, verify_export
 from .scene import packed_geometry, script_json
-from .viewer import HTML
+from .viewer import HTML, THEME_CONTROL, THEME_CSS, THEME_SCRIPT
 
 
 BRIDGE = r'''
+<style>
+#mesh-inspection{max-width:680px}
+#mesh-inspection p{font-size:12px;line-height:1.5}
+#mesh-inspection-points{white-space:pre-line;overflow-wrap:anywhere}
+.mesh-inspection-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.mesh-section-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mesh-section-controls input[type=number]{width:14ch;max-width:100%}
+.mesh-section-controls select,.mesh-section-controls input[type=number]{min-height:36px;font:inherit}
+#mesh-section-profile{display:block;width:100%;height:180px;border:1px solid var(--border);
+border-radius:8px;background:var(--canvas-color)}
+#mesh-section-error{color:var(--error-text)}
+</style>
 <script>
 let quiet=false,initialized=false,lastAnnounced=null;
+const inspection={enabled:false,points:[],cursor:null,gesture:null,meshes:new Map()};
+let meshHighlight=null;
+const inspectionTools=document.createElement("details");
+inspectionTools.id="mesh-inspection";
+inspectionTools.innerHTML=`<summary>Inspect mesh (approximate)</summary>
+<p id="mesh-inspection-help">Enable picking, then click/tap a visible mesh surface.
+Arrow keys move the crosshair; Enter picks; Escape exits picking.
+Turn picking off to orbit by dragging. Shift/right-drag still pans.</p>
+<div class="actions"><button id="mesh-inspection-toggle" aria-pressed="false">Enable mesh picking</button>
+<button id="mesh-inspection-pick" disabled>Pick at crosshair</button>
+<button id="mesh-inspection-clear">Clear measurements</button></div>
+<p>Approximate mesh-derived world coordinates in mm, not sourced or nominal dimensions.
+Distance is straight point-to-point, not minimum clearance or fit verification.
+Markers are overlays and may appear through surfaces. Measurements reset on Apply or reload.</p>
+<p id="mesh-inspection-points">No mesh points picked.</p>
+<p id="mesh-inspection-result" role="status">Pick A, then B for a straight-line distance.</p>
+<details id="mesh-section"><summary>Mesh section</summary>
+<div class="mesh-section-controls">
+<label><input id="mesh-section-enabled" type="checkbox"> Show section lines</label>
+<label>Plane normal <select id="mesh-section-axis">
+<option value="0">X (YZ section)</option><option value="1">Y (XZ section)</option>
+<option value="2" selected>Z (XY section)</option></select></label>
+<label>World offset (mm) <input id="mesh-section-offset" type="number" step="any" required></label>
+<button id="mesh-section-update">Update section</button></div>
+<p>Approximate plane intersections with visible triangles, not a cut solid or sourced dimensions.
+Coplanar faces are omitted; closed loops, area and watertightness are not established.
+Section lines are overlays and may appear through surfaces.</p>
+<p id="mesh-section-error" role="status"></p>
+<div id="mesh-section-output" hidden>
+<p id="mesh-section-stats" role="status"></p>
+<svg id="mesh-section-profile" role="img" aria-labelledby="mesh-section-title mesh-section-description"
+viewBox="0 0 1 1"><title id="mesh-section-title">Mesh section profile</title>
+<desc id="mesh-section-description"></desc>
+<path id="mesh-section-path" fill="none" stroke="var(--accent)" stroke-width="2"
+vector-effect="non-scaling-stroke"/></svg></div></details>`;
+el("navigation-controls").after(inspectionTools);
+function sectionMidpoint(axis){
+ const bounds=boundsFor(parts.map((p,i)=>i));
+ return (bounds[0][axis]+bounds[1][axis])/2*model.reviewFrame.scale_mm+model.reviewFrame.origin_mm[axis];
+}
+const meshSection={enabled:false,axis:2,offset_mm:sectionMidpoint(2),segments:[],stamp:null};
+el("mesh-section-offset").value=meshSection.offset_mm;
+canvas.setAttribute("aria-describedby",canvas.getAttribute("aria-describedby")+" mesh-inspection-help");
+const inspectionOverlay=document.createElementNS("http://www.w3.org/2000/svg","svg");
+inspectionOverlay.setAttribute("class","mesh-inspection-overlay");
+inspectionOverlay.setAttribute("aria-hidden","true");
+inspectionOverlay.innerHTML=`<path id="mesh-section-overlay" stroke="var(--accent)" stroke-width="2" fill="none"/>
+<path id="mesh-inspection-cross" stroke="var(--accent)" stroke-width="2" fill="none"/>
+<line id="mesh-inspection-line" stroke="var(--measurement)" stroke-width="2"/>
+<g id="mesh-inspection-a"><circle r="5" fill="var(--marker)" stroke="#101923" stroke-width="2"/>
+<text x="9" y="-9" fill="white" stroke="#101923" stroke-width="3" paint-order="stroke">A</text></g>
+<g id="mesh-inspection-b"><circle r="5" fill="var(--marker)" stroke="#101923" stroke-width="2"/>
+<text x="9" y="-9" fill="white" stroke="#101923" stroke-width="3" paint-order="stroke">B</text></g>`;
+canvas.parentElement.style.position="relative";
+canvas.after(inspectionOverlay);
+function inspectionProject(point){
+ const q=point.map((v,i)=>v-center[i]),along=q[0]*Math.sin(yaw)+q[1]*Math.cos(yaw);
+ const scale=Math.min(canvas.clientWidth,canvas.clientHeight)/span*zoom;
+ return [canvas.clientWidth/2+(q[0]*Math.cos(yaw)-q[1]*Math.sin(yaw))*scale+pan[0],
+ canvas.clientHeight/2-(q[2]*Math.cos(pitch)-along*Math.sin(pitch))*scale+pan[1],
+ along*Math.cos(pitch)+q[2]*Math.sin(pitch)];
+}
+function inspectionCursor(x,y){
+ inspection.cursor=[Math.max(0,Math.min(canvas.clientWidth,x)),
+ Math.max(0,Math.min(canvas.clientHeight,y))];
+}
+function inspectionMesh(index){
+ if(!inspection.meshes.has(index)){
+ const raw=atob(model.parts[index].vertices);
+ inspection.meshes.set(index,new Float32Array(Uint8Array.from(raw,c=>c.charCodeAt(0)).buffer));
+ }
+ return inspection.meshes.get(index);
+}
+function sectionGeometry(){
+ const {axis,offset_mm}=meshSection,f=model.reviewFrame,epsilon=2**-23;
+ const stamp=JSON.stringify([axis,offset_mm,parts.map(p=>p.visible)]);
+ if(stamp===meshSection.stamp)return;
+ const offset=(offset_mm-f.origin_mm[axis])/f.scale_mm,segments=[],seen=new Set();
+ let coplanar=0;
+ for(let index=0;index<parts.length;index++){
+ if(!parts[index].visible)continue;
+ const vertices=inspectionMesh(index);
+ for(let i=0;i<vertices.length;i+=18){
+ const triangle=[0,6,12].map(start=>Array.from(vertices.subarray(i+start,i+start+3)));
+ const distances=triangle.map(p=>p[axis]-offset);
+ if(distances.every(d=>Math.abs(d)<=epsilon)){coplanar++;continue;}
+ const points=[];
+ function add(point){
+ point[axis]=offset;
+ if(!points.some(p=>Math.hypot(...point.map((v,a)=>v-p[a]))<=epsilon))points.push(point);
+ }
+ for(let a=0;a<3;a++){
+ const b=(a+1)%3,da=distances[a],db=distances[b];
+ if(Math.abs(da)<=epsilon)add([...triangle[a]]);
+ if(da>epsilon&&db<-epsilon||da<-epsilon&&db>epsilon){
+ const t=da/(da-db);
+ add(triangle[a].map((v,k)=>v+t*(triangle[b][k]-v)));
+ }
+ }
+ if(points.length!==2)continue;
+ const key=index+":"+points.map(p=>p.map(v=>Math.round(v/epsilon)).join(",")).sort().join(";");
+ if(!seen.has(key)){seen.add(key);segments.push(points);}
+ }
+ }
+ meshSection.segments=segments;meshSection.stamp=stamp;
+ const axes=[[1,2],[0,2],[0,1]][axis],names=["X","Y","Z"];
+ const plane=names[axis]+" = "+offset_mm+" mm",tolerance=(epsilon*f.scale_mm).toPrecision(3);
+ const prefix="Approximate "+plane+" / "+segments.length+" line segments"+
+ " / plane tolerance about "+tolerance+" mm / "+coplanar+" coplanar triangles omitted.";
+ el("mesh-section-title").textContent="Mesh section "+plane;
+ const path=el("mesh-section-path"),profile=el("mesh-section-profile");
+ if(!segments.length){
+ path.setAttribute("d","");profile.setAttribute("viewBox","0 0 1 1");
+ el("mesh-section-stats").textContent=prefix+" No line intersection with visible meshes.";
+ }else{
+ const low=[Infinity,Infinity],high=[-Infinity,-Infinity];
+ for(const pair of segments)for(const point of pair)for(let i=0;i<2;i++){
+ low[i]=Math.min(low[i],point[axes[i]]);high[i]=Math.max(high[i],point[axes[i]]);}
+ const padding=Math.max(...high.map((v,i)=>v-low[i]),epsilon)*.06;
+ profile.setAttribute("viewBox",`${low[0]-padding} ${-high[1]-padding} ${
+ high[0]-low[0]+2*padding} ${high[1]-low[1]+2*padding}`);
+ path.setAttribute("d",segments.map(pair=>pair.map((p,i)=>(i?"L ":"M ")+p[axes[0]]+" "+(-p[axes[1]])).join(" ")).join(" "));
+ el("mesh-section-stats").textContent=prefix+" "+axes.map((a,i)=>names[a]+" range "+
+ Number((low[i]*f.scale_mm+f.origin_mm[a]).toPrecision(15))+" to "+
+ Number((high[i]*f.scale_mm+f.origin_mm[a]).toPrecision(15))+" mm; span "+
+ ((high[i]-low[i])*f.scale_mm).toPrecision(7)+" mm").join(" / ")+".";
+ }
+ el("mesh-section-description").textContent=el("mesh-section-stats").textContent;
+}
+function drawSection(){
+ el("mesh-section-output").hidden=!meshSection.enabled;
+ const overlay=el("mesh-section-overlay");
+ if(!meshSection.enabled){overlay.setAttribute("d","");return;}
+ sectionGeometry();
+ overlay.setAttribute("d",meshSection.segments.map(pair=>pair.map((point,i)=>{
+ const p=inspectionProject(point);return (i?"L ":"M ")+p[0]+" "+p[1];
+ }).join(" ")).join(" "));
+}
+function updateSection(){
+ const enabled=el("mesh-section-enabled").checked;
+ const offset=el("mesh-section-offset").valueAsNumber;
+ if(enabled&&!Number.isFinite(offset)){
+ el("mesh-section-error").textContent="Enter a finite world offset in mm. Last section retained.";
+ el("mesh-section-enabled").checked=meshSection.enabled;return;
+ }
+ el("mesh-section-error").textContent="";
+ meshSection.enabled=enabled;
+ if(enabled){meshSection.axis=Number(el("mesh-section-axis").value);meshSection.offset_mm=offset;}
+ draw();
+}
+el("mesh-section-enabled").onchange=updateSection;
+el("mesh-section-offset").onchange=updateSection;
+el("mesh-section-axis").onchange=()=>{
+ el("mesh-section-offset").value=sectionMidpoint(Number(el("mesh-section-axis").value));updateSection();
+};
+el("mesh-section-update").onclick=updateSection;
+function drawInspection(){
+ const width=canvas.clientWidth,height=canvas.clientHeight;
+ if(!width||!height)return;
+ inspectionOverlay.setAttribute("viewBox",`0 0 ${width} ${height}`);
+ inspectionCursor(...(inspection.cursor||[width/2,height/2]));
+ const [x,y]=inspection.cursor,cross=el("mesh-inspection-cross");
+ cross.setAttribute("visibility",inspection.enabled?"visible":"hidden");
+ cross.setAttribute("d",`M ${x-8} ${y} h 16 M ${x} ${y-8} v 16`);
+ const projected=inspection.points.map(p=>inspectionProject(p.point));
+ const visible=inspection.points.map((p,i)=>parts[p.part].visible&&
+ Math.abs(projected[i][2])<=4+Math.hypot(...center));
+ for(const [i,id] of ["a","b"].entries()){
+ const marker=el("mesh-inspection-"+id),point=projected[i];
+ marker.setAttribute("visibility",visible[i]?"visible":"hidden");
+ if(point)marker.setAttribute("transform",`translate(${point[0]} ${point[1]})`);
+ }
+ const line=el("mesh-inspection-line");
+ line.setAttribute("visibility",visible.length===2&&visible.every(Boolean)?"visible":"hidden");
+ if(projected.length===2)for(const [i,suffix] of ["1","2"].entries()){
+ line.setAttribute("x"+suffix,projected[i][0]);line.setAttribute("y"+suffix,projected[i][1]);}
+ el("mesh-inspection-points").textContent=inspection.points.map((p,i)=>{
+ const part=parts[p.part],name=part.physical_instance_id||part.name;
+ return (i?"B":"A")+": "+name+(part.region_id?" / surface "+part.region_id:"")+
+ (part.visible?"":" (component hidden)")+" | XYZ mm: "+
+ p.world.map(v=>Number(v.toPrecision(15)).toString()).join(", ");
+ }).join("\n")||"No mesh points picked.";
+ drawSection();
+}
+function pickInspection(x,y){
+ if(!inspection.enabled)return;
+ let hit=null;
+ for(let index=0;index<parts.length;index++){
+ if(!parts[index].visible)continue;
+ const vertices=inspectionMesh(index);
+ for(let i=0;i<vertices.length;i+=18){
+ const points=[0,6,12].map(offset=>Array.from(vertices.subarray(i+offset,i+offset+3)));
+ const [a,b,c]=points.map(inspectionProject);
+ const denominator=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);
+ if(Math.abs(denominator)<1e-12)continue;
+ const u=((b[1]-c[1])*(x-c[0])+(c[0]-b[0])*(y-c[1]))/denominator;
+ const v=((c[1]-a[1])*(x-c[0])+(a[0]-c[0])*(y-c[1]))/denominator,w=1-u-v;
+ if(Math.min(u,v,w)<-1e-7)continue;
+ const depth=u*a[2]+v*b[2]+w*c[2];
+ if(Math.abs(depth)>4+Math.hypot(...center)||hit&&depth<=hit.depth)continue;
+ const point=[0,1,2].map(axis=>u*points[0][axis]+v*points[1][axis]+w*points[2][axis]);
+ hit={part:index,point,depth,
+ world:point.map((value,axis)=>value*model.reviewFrame.scale_mm+model.reviewFrame.origin_mm[axis])};
+ }
+ }
+ if(!hit){el("mesh-inspection-result").textContent="No visible mesh surface at this point; measurements unchanged.";return;}
+ if(inspection.points.length===2)inspection.points=[];
+ inspection.points.push(hit);
+ const distance=inspection.points.length===2?
+ Math.hypot(...hit.point.map((v,i)=>v-inspection.points[0].point[i]))*model.reviewFrame.scale_mm:null;
+ el("mesh-inspection-result").textContent=distance===null?"A picked. Pick B for a straight-line distance.":
+ "Approximate mesh distance A to B: "+distance.toPrecision(7)+" mm. Next pick starts a new pair.";
+ draw();
+}
+function setInspectionEnabled(enabled){
+ inspection.enabled=enabled;
+ const gesture=inspection.gesture;inspection.gesture=null;
+ if(gesture&&canvas.hasPointerCapture(gesture.id))canvas.releasePointerCapture(gesture.id);
+ el("mesh-inspection-toggle").setAttribute("aria-pressed",String(enabled));
+ el("mesh-inspection-toggle").textContent=enabled?"Disable mesh picking":"Enable mesh picking";
+ el("mesh-inspection-pick").disabled=!enabled;
+ canvas.style.cursor=enabled?"crosshair":"";
+ draw();
+}
+el("mesh-inspection-toggle").onclick=()=>setInspectionEnabled(!inspection.enabled);
+el("mesh-inspection-pick").onclick=()=>pickInspection(...inspection.cursor);
+el("mesh-inspection-clear").onclick=()=>{
+ inspection.points=[];
+ el("mesh-inspection-result").textContent="Measurements cleared. Pick A, then B for a straight-line distance.";
+ draw();
+};
+canvas.addEventListener("pointerdown",event=>{
+ if(!inspection.enabled)return;
+ if(inspection.gesture){event.preventDefault();event.stopImmediatePropagation();return;}
+ if(event.button!==0||event.shiftKey)return;
+ if(drag){event.preventDefault();event.stopImmediatePropagation();return;}
+ event.preventDefault();event.stopImmediatePropagation();canvas.focus({preventScroll:true});
+ const rect=canvas.getBoundingClientRect();
+ inspectionCursor(event.clientX-rect.left,event.clientY-rect.top);
+ inspection.gesture={id:event.pointerId,x:event.clientX,y:event.clientY,moved:false};
+ canvas.setPointerCapture(event.pointerId);draw();
+},true);
+canvas.addEventListener("pointermove",event=>{
+ const gesture=inspection.gesture;if(!gesture||gesture.id!==event.pointerId)return;
+ event.preventDefault();event.stopImmediatePropagation();
+ if(Math.hypot(event.clientX-gesture.x,event.clientY-gesture.y)>4)gesture.moved=true;
+ const rect=canvas.getBoundingClientRect();
+ inspectionCursor(event.clientX-rect.left,event.clientY-rect.top);draw();
+},true);
+for(const name of ["pointerup","pointercancel","lostpointercapture"])
+ canvas.addEventListener(name,event=>{
+ const gesture=inspection.gesture;if(!gesture||gesture.id!==event.pointerId)return;
+ event.stopImmediatePropagation();inspection.gesture=null;
+ if(name==="pointerup"&&!gesture.moved)pickInspection(...inspection.cursor);
+ if(canvas.hasPointerCapture(event.pointerId))canvas.releasePointerCapture(event.pointerId);
+ announce();
+ },true);
+canvas.addEventListener("keydown",event=>{
+ if(!inspection.enabled)return;
+ const direction={ArrowLeft:[-10,0],ArrowRight:[10,0],ArrowUp:[0,-10],ArrowDown:[0,10]}[event.key];
+ if(direction&&!event.shiftKey){
+ event.preventDefault();event.stopImmediatePropagation();
+ inspectionCursor(inspection.cursor[0]+direction[0],inspection.cursor[1]+direction[1]);draw();
+ }else if(event.key==="Enter"||event.key==="Escape"){
+ event.preventDefault();event.stopImmediatePropagation();
+ if(event.key==="Enter")pickInspection(...inspection.cursor);else setInspectionEnabled(false);
+ }
+},true);
 function reviewState(){const f=model.reviewFrame;return {
  camera:{yaw,pitch,center_mm:center.map((v,i)=>v*f.scale_mm+f.origin_mm[i]),
  span_mm:span*f.scale_mm,zoom,pan:[...pan]},
  visibility:Object.fromEntries(parts.map(p=>[p.name,p.visible])),
- selected:selected<0?null:parts[selected].name,interacting:!!drag};}
+ selected:selected<0?null:parts[selected].name,interacting:!!drag||!!inspection.gesture};}
+function drawMeshHighlight(){
+ if(!meshHighlight||!canvas.clientWidth||!canvas.clientHeight)return;
+ gl.depthFunc(gl.LEQUAL);
+ try{
+ gl.uniform3fv(uniforms.color,meshHighlight.color);
+ for(let index=0;index<parts.length;index++){
+ const part=parts[index];if(!part.visible)continue;
+ gl.bindBuffer(gl.ARRAY_BUFFER,part.buffer);
+ for(const attribute of attributes)gl.vertexAttribPointer(attribute.location,3,gl.FLOAT,false,24,attribute.offset);
+ for(const [first,count] of meshHighlight.ranges[index])gl.drawArrays(gl.TRIANGLES,first*3,count*3);
+ }
+ }finally{gl.depthFunc(gl.LESS);}
+}
 const originalDraw=draw;
 function announce(){
  if(!initialized||quiet)return;
@@ -30,9 +323,12 @@ function announce(){
  lastAnnounced=serialized;
  parent.postMessage({kind:"cad-review-state",revision:model.reviewIdentity,state},"*");
 }
-draw=function(){originalDraw();announce();};
+draw=function(){originalDraw();drawMeshHighlight();drawInspection();announce();};
 window.addEventListener("message",e=>{
- if(e.source!==parent||e.data?.kind!=="cad-review-apply"||e.data.revision!==model.reviewIdentity)return;
+ if(e.source!==parent||e.data?.revision!==model.reviewIdentity)return;
+ if(e.data.kind==="cad-review-theme"){viewerTheme.setPreference(e.data.theme);return;}
+ if(e.data.kind==="cad-review-highlight"){meshHighlight=e.data.highlight;draw();return;}
+ if(e.data.kind!=="cad-review-apply")return;
  const s=e.data.state,f=model.reviewFrame;quiet=true;
  try{if(s.camera){const c=s.camera;yaw=c.yaw;pitch=c.pitch;
  center=c.center_mm.map((v,i)=>(v-f.origin_mm[i])/f.scale_mm);
@@ -46,6 +342,8 @@ window.addEventListener("message",e=>{
 });
 for(const name of ["pointerdown","pointerup","pointercancel","lostpointercapture"])
  canvas.addEventListener(name,announce);
+new ResizeObserver(draw).observe(canvas);
+drawInspection();
 parent.postMessage({kind:"cad-review-ready",revision:model.reviewIdentity},"*");
 </script>
 '''
@@ -55,41 +353,46 @@ PAGE = r'''<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CAD revision review</title>
 <style>
+__THEME_CSS__
 *{box-sizing:border-box}[hidden]{display:none!important}
-html{color-scheme:dark}
-body{margin:0;background:#101923;color:#edf3f7;font:14px/1.5 system-ui}
-header{padding:20px 24px 12px;border-bottom:1px solid #354b5b}
-h1{font-size:clamp(20px,3vw,28px);line-height:1.25;margin:0;overflow-wrap:anywhere}
-p{margin:8px 0;overflow-wrap:anywhere}.muted{color:#b9c9d3}
+body{margin:0;background:var(--canvas-color);color:var(--text);font:14px/1.5 system-ui}
+header{padding:18px 24px 12px;display:flex;flex-wrap:wrap;gap:6px 20px;align-items:flex-start}
+h1{font-size:21px;line-height:1.3;margin:0;overflow-wrap:anywhere;min-width:0}
+p{margin:6px 0;overflow-wrap:anywhere}.muted{color:var(--muted)}
+header>.heading,header>p,header>details[open],#comparison-controls{flex-basis:100%}
+header>.muted{font-size:12px;margin:0}
 .heading,.toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.heading{justify-content:space-between}.toolbar{margin-top:12px}
+.heading{justify-content:space-between}
+.toolbar{padding:4px 10px;background:var(--surface);border:1px solid var(--divider);border-radius:10px}
 button,input,summary{font:inherit}button,summary,.compare-option{min-height:36px}
-button{background:#263e50;color:#edf3f7;border:1px solid #8da7b8;border-radius:6px;
-padding:7px 12px;cursor:pointer}button:hover{background:#36536a}
+button{background:var(--control);color:var(--control-text);border:1px solid var(--border);border-radius:7px;
+padding:7px 12px;cursor:pointer}button:hover{background:var(--hover)}
 button:disabled{opacity:.55;cursor:not-allowed}
-:focus-visible{outline:3px solid #70d7e9;outline-offset:3px}
-summary{cursor:pointer;padding:7px 0;width:fit-content}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+summary{cursor:pointer;padding:7px 0;width:fit-content;color:var(--control-text)}
 details{min-width:0}details[open]{margin-bottom:8px}
 .compare-option{display:inline-flex;align-items:center;gap:8px}
-input[type=checkbox]{width:24px;height:24px;accent-color:#70d7e9}
+input[type=checkbox]{width:24px;height:24px;accent-color:var(--accent)}
 input[type=file]{display:block;width:100%;max-width:100%;padding:8px 0}
 .update-actions label{min-width:0;max-width:100%}
 .update-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.badge{font-size:12px;color:#b9c9d3;border:1px solid #8da7b8;border-radius:99px;padding:4px 10px}
-#message{color:#ffd080;white-space:pre-wrap}#message:empty{margin:0}
+.badge{font-size:12px;color:var(--muted);background:var(--surface);border:1px solid var(--border);
+border-radius:99px;padding:4px 10px}
+#message{color:var(--notice);white-space:pre-wrap}#message:empty{margin:0}
 .views{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:12px 16px}
 .views.comparing{grid-template-columns:repeat(2,minmax(0,1fr))}
 .views section{min-width:0}iframe{display:block;width:100%;height:max(620px,calc(100dvh - 190px));
-border:1px solid #58758b;border-radius:10px;background:#101923}
-h2{font-size:13px;font-weight:600;color:#b9c9d3;margin:0 0 8px}
-.skip{position:absolute;top:-100px;left:12px;background:#edf3f7;color:#101923;padding:10px;z-index:2}
+border:1px solid var(--divider);border-radius:12px;background:var(--canvas-color)}
+h2{font-size:12px;font-weight:600;color:var(--muted);margin:0 0 8px}
+.skip{position:absolute;top:-100px;left:12px;background:var(--surface);color:var(--text);padding:10px;z-index:2}
 .skip:focus{top:8px}
 @media(max-width:900px){.views.comparing{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:480px){header{padding:16px 12px 10px}.views{padding:10px 8px}}
 @media(forced-colors:active){button,iframe,.badge{border-color:CanvasText}:focus-visible{outline-color:Highlight}}
-</style></head><body><a class="skip" href="#model-views">Skip to model</a>
+</style><script>__THEME_SCRIPT__</script></head><body><a class="skip" href="#model-views">Skip to model</a>
 <header><div class="heading"><h1 id="review-title">CAD revision review</h1>
-<span class="badge">Unchecked snapshot / mm</span></div>
+<span class="badge">Unchecked snapshot / mm</span>__THEME_CONTROL__</div>
+<p id="theme-status" role="status"></p>
 <p class="muted">Concept preview. Fit and fabrication safety are not verified.</p>
 <div class="toolbar"><label class="compare-option">
 <input id="show-comparison" type="checkbox" aria-controls="comparison-controls previous-panel" disabled>
@@ -98,6 +401,16 @@ Compare revisions</label><span id="comparison-hint" class="muted"></span></div>
 <button id="front">Compare front</button><button id="top">Compare top</button>
 <button id="side">Compare side</button><button id="iso">Compare isometric</button>
 </div>
+<details id="mesh-difference"><summary>Approximate visual highlighting</summary>
+<label class="compare-option"><input id="mesh-difference-enabled" type="checkbox" disabled>
+Highlight unmatched mesh triangles (approximate)</label>
+<p class="muted">Visual aid only: triangles are matched by physical instance ID and coordinates within
+the reported tolerance, regardless of vertex order. Remeshing or component-ID changes can highlight
+unchanged shape. Matches do not prove semantic feature integrity or preservation.
+Colors/materials and sourced dimensions are not compared. No geometric cut or Boolean difference is computed.</p>
+<p class="muted">Current unmatched triangles: amber. Prior unmatched triangles: magenta in
+Compare revisions. Turning highlights on does not reveal hidden components or change the camera.</p>
+<p id="mesh-difference-status" role="status">No prior revision available.</p></details>
 <details id="review-details"><summary>Review details and updates</summary>
 <p id="identity"></p><p id="prior-identity"></p><p id="deliverable"></p>
 <p class="muted">This is an exported snapshot, not live validation or fabrication approval.
@@ -117,6 +430,7 @@ Load a newer review-state.json, then choose Apply. Loading alone does not change
 "use strict";
 const el=id=>document.getElementById(id),frames=["current","previous"];
 let active=null,pending=null,view=null,interacting=new Set(),blocked=false,lastSeen=null,comparing=false;
+const meshDifference={enabled:false,result:null};
 const key="cad-review-ui:"+location.href.split("#")[0];
 function notice(s){el("message").textContent=s;}
 const safeJSON=x=>JSON.stringify(x).replaceAll("<","\\u003c").replaceAll(">","\\u003e").replaceAll("&","\\u0026");
@@ -165,6 +479,18 @@ function persist(){
 }
 function send(id){if(view&&active[id])el(id).contentWindow.postMessage({
  kind:"cad-review-apply",revision:active[id].snapshot.identity.brief_sha256,state:view},"*");}
+function sendTheme(id){
+ if(active?.[id])el(id).contentWindow.postMessage({kind:"cad-review-theme",
+ revision:active[id].snapshot.identity.brief_sha256,theme:viewerTheme.current},"*");
+}
+window.addEventListener("cad-theme-change",()=>frames.forEach(sendTheme));
+function sendHighlights(id){
+ if(!active[id])return;
+ el(id).contentWindow.postMessage({kind:"cad-review-highlight",
+ revision:active[id].snapshot.identity.brief_sha256,
+ highlight:meshDifference.enabled?{ranges:meshDifference.result[id].ranges,
+ color:id==="current"?[1,.7,.25]:[.95,.5,.85]}:null},"*");
+}
 function comparisonLayout(){
  const available=!!active?.previous&&!blocked;
  el("show-comparison").disabled=!available;
@@ -174,11 +500,89 @@ function comparisonLayout(){
  el("model-views").classList.toggle("comparing",visible);
  el("previous-panel").hidden=!visible;
  el("comparison-controls").hidden=!visible;
+ el("mesh-difference-enabled").disabled=!available;
+ el("mesh-difference-enabled").checked=available&&meshDifference.enabled;
+ if(!meshDifference.enabled)el("mesh-difference-status").textContent=
+ available?"Highlights off. No feature-change or preservation claim is made.":"No prior revision available.";
 }
+function meshVertices(part){
+ const raw=atob(part.vertices);
+ return new Float32Array(Uint8Array.from(raw,c=>c.charCodeAt(0)).buffer);
+}
+function* comparisonTriangles(descriptor,frame,tolerance){
+ const scene=descriptor.scene;
+ for(let part=0;part<scene.parts.length;part++){
+ const record=scene.parts[part],vertices=meshVertices(record);
+ for(let start=0;start<vertices.length;start+=18){
+ const points=[0,6,12].map(offset=>[0,1,2].map(a=>(
+ vertices[start+offset+a]*scene.scale_mm+scene.origin_mm[a]-frame.origin_mm[a])/frame.scale_mm));
+ if(!points.flat().every(Number.isFinite))throw Error("Nonfinite mesh comparison coordinates");
+ const cell=[0,1,2].map(a=>Math.floor(points.reduce((sum,p)=>sum+p[a]/3,0)/tolerance));
+ if(!cell.every(Number.isSafeInteger))throw Error("Mesh comparison coordinate range is unsupported");
+ yield {part,face:start/18,points,cell,id:record.physical_instance_id||record.name,used:false};
+ }
+ }
+}
+function compareMeshTriangles(data){
+ if(!data.previous)throw Error("A prior revision is required for mesh highlighting");
+ const tolerance=2**-20,groups=new Map(),prior=[];
+ const result={tolerance_mm:tolerance*data.frame.scale_mm,
+ current:{ranges:data.current.scene.parts.map(()=>[]),count:0},
+ previous:{ranges:data.previous.scene.parts.map(()=>[]),count:0}};
+ for(const triangle of comparisonTriangles(data.previous,data.frame,tolerance)){
+ if(!groups.has(triangle.id))groups.set(triangle.id,new Map());
+ const group=groups.get(triangle.id),key=triangle.cell.join(",");
+ if(!group.has(key))group.set(key,[]);
+ group.get(key).push(triangle);prior.push(triangle);
+ }
+ const permutations=[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]];
+ function matches(a,b){
+ return permutations.some(order=>a.every((point,i)=>point.reduce(
+ (sum,v,axis)=>sum+(v-b[order[i]][axis])**2,0)<=tolerance**2));
+ }
+ function unmatched(side,triangle){
+ const ranges=result[side].ranges[triangle.part],last=ranges[ranges.length-1];
+ if(last&&last[0]+last[1]===triangle.face)last[1]++;else ranges.push([triangle.face,1]);
+ result[side].count++;
+ }
+ for(const triangle of comparisonTriangles(data.current,data.frame,tolerance)){
+ const group=groups.get(triangle.id);let matched=null;
+ if(group){
+ // Neighbor cells avoid false mismatches at spatial-hash boundaries.
+ search:for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++){
+ const key=triangle.cell.map((v,i)=>v+[x,y,z][i]).join(",");
+ for(const candidate of group.get(key)||[]){
+ if(!candidate.used&&matches(triangle.points,candidate.points)){matched=candidate;break search;}
+ }
+ }
+ }
+ if(matched)matched.used=true;else unmatched("current",triangle);
+ }
+ for(const triangle of prior)if(!triangle.used)unmatched("previous",triangle);
+ return result;
+}
+el("mesh-difference-enabled").onchange=()=>{
+ try{
+ if(el("mesh-difference-enabled").checked){
+ if(!meshDifference.result)meshDifference.result=compareMeshTriangles(active);
+ meshDifference.enabled=true;
+ const result=meshDifference.result;
+ el("mesh-difference-status").textContent="Unmatched triangles: current "+result.current.count+
+ ", prior "+result.previous.count+" / approximate coordinate tolerance "+
+ result.tolerance_mm.toPrecision(4)+" mm. Remeshing or ID changes may explain highlights.";
+ }else{meshDifference.enabled=false;comparisonLayout();}
+ frames.forEach(sendHighlights);
+ }catch(e){
+ meshDifference.enabled=false;el("mesh-difference-enabled").checked=false;
+ el("mesh-difference-status").textContent="Mesh highlighting failed: "+e.message;
+ notice("Mesh highlighting failed; geometry and pending revision unchanged: "+e.message);
+ frames.forEach(sendHighlights);
+ }
+};
 function modelFor(d,frame){
  const s=d.scene;
  const parts=s.parts.map(p=>{
- const raw=atob(p.vertices),bytes=Uint8Array.from(raw,c=>c.charCodeAt(0)),v=new Float32Array(bytes.buffer);
+ const v=meshVertices(p);
  for(let i=0;i<v.length;i+=6)for(let a=0;a<3;a++)v[i+a]=(v[i+a]*s.scale_mm+s.origin_mm[a]-frame.origin_mm[a])/frame.scale_mm;
  const out=new Uint8Array(v.buffer);let binary="";
  for(let i=0;i<out.length;i+=8192)binary+=String.fromCharCode(...out.subarray(i,i+8192));
@@ -198,6 +602,7 @@ function resetCamera(preset="iso"){
 }
 function render(data){
  active=data;blocked=false;interacting.clear();
+ meshDifference.enabled=false;meshDifference.result=null;
  const identity=data.current.snapshot.identity;
  lastSeen=identity;
  el("review-title").textContent=data.current.scene.title;
@@ -222,7 +627,7 @@ function render(data){
 window.addEventListener("message",e=>{
  const id=frames.find(id=>el(id).contentWindow===e.source);if(!id||!active||blocked)return;
  if(e.data?.revision!==active[id]?.snapshot.identity.brief_sha256)return;
- if(e.data?.kind==="cad-review-ready"){send(id);return;}
+ if(e.data?.kind==="cad-review-ready"){sendTheme(id);send(id);sendHighlights(id);return;}
  if(e.data?.kind!=="cad-review-state")return;
  const state=e.data.state;
  if(state.interacting)interacting.add(id);else interacting.delete(id);
@@ -296,7 +701,8 @@ for(const id of ["front","top","side","iso"])el(id).onclick=()=>resetCamera(id);
  render(data);
  }catch(e){blocked=true;notice("Review could not be opened: "+e.message);}
 })();
-</script></body></html>'''
+</script></body></html>'''.replace("__THEME_CSS__", THEME_CSS).replace(
+    "__THEME_SCRIPT__", THEME_SCRIPT).replace("__THEME_CONTROL__", THEME_CONTROL)
 
 
 def read_packet(path):

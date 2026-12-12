@@ -89,6 +89,33 @@ file-loading controls remain available under **Review details and updates**.
 Staging an update opens that disclosure but does not apply the revision.
 The short unchecked-snapshot and concept/fit/safety caveats remain visible.
 
+Fresh lightweight exports use a pale neutral canvas, dark text and restrained
+blue controls. The compact view-control tray sits below, not over, the model;
+the **Components** button at the right of that tray reveals the component picker.
+The picker starts closed to leave the full model width available. When opened,
+it sits alongside the model on wide screens and follows the tray on narrow
+screens. Its search, visibility checkboxes, selection, Show/Hide all, Isolate
+selected and Fit selected controls remain available. Enter or Space operates
+the disclosure button; Tab reaches the picker and Escape from within it closes
+it and returns focus to the button. Closing and reopening retains the filter,
+selection and visibility without resetting the camera or applying a revision.
+Each comparison view has its own disclosure. Expanded notes and inspection tools
+take normal document space rather than covering geometry. Long names and controls
+wrap, with scrolling available
+for larger component lists. This presentation is included in newly scaffolded
+projects; existing historical exports are not rewritten. Rendering, units,
+offline single-file packaging and the optional backend contract are unchanged.
+
+The **Theme** selector offers **System**, **Light** and **Dark** in standalone
+and review pages. System follows the browser's color preference initially;
+an explicit choice is saved locally when browser storage is available.
+Storage is optional: a visible notice explains read/save failures and the
+selected theme still works for the open page. The review shell supplies its
+theme to both sandboxed views, including after Apply, without granting them
+storage access. Theme changes only repaint the UI, canvas and approximate
+inspection overlays; they do not stage or apply geometry, reset the camera,
+selection or visibility, clear measurements, or change packet identity.
+
 Both views use one physical-mm orthographic frame, not independently
 normalized fits. Camera, zoom, pan and component-ID visibility synchronize.
 Presets deliberately reset the shared camera. Ordinary interaction does not.
@@ -101,8 +128,61 @@ and Home to fit visible geometry. **Move / zoom** also exposes click/tap
 alternatives to dragging and scrolling. Components have named visibility
 checkboxes, selection buttons with pressed states, dimensions and materials.
 Model metadata and assumptions remain in keyboard-operable disclosures.
+Input boundaries contrast by at least 3:1 with adjacent surfaces in both themes.
+Filter-result counts use a polite, atomic status region without moving focus
+or changing geometry visibility.
 These controls and source/DOM checks are accessibility improvements, not a
 claim of WCAG conformance or screen-reader/assistive-technology certification.
+
+Each review view also has **Inspect mesh (approximate)**. Enable mesh picking,
+then click/tap a visible triangle to read point A's world XYZ coordinates in mm;
+pick B for the straight-line distance. A third successful pick starts a new pair.
+Arrow keys move a crosshair and Enter (or **Pick at crosshair**) picks there.
+Escape exits picking. While picking, primary dragging does not orbit or select;
+disable picking for normal orbit, or use the existing camera controls.
+Shift/right-drag still pans. Misses leave measurements unchanged.
+**Clear measurements** clears only the picked points.
+
+These are approximate measurements of the exported float32 triangle mesh,
+not sourced/nominal dimensions, exact CAD geometry, minimum clearances or fit
+verification. Markers are overlays and may appear through other surfaces.
+Hidden components cannot be picked; their existing readouts are marked hidden
+and their markers are suppressed. Measurements stay local to each displayed
+revision/view and are not synchronized as camera or selection state. Staging
+an update and toggling comparison preserve them; explicit Apply or reloading
+the page resets them, so old points cannot label a newer mesh.
+
+**Mesh section**, in the same inspection disclosure, intersects the visible
+triangles with a world-axis plane. Choose its normal X/Y/Z and world offset in
+mm, then **Update section**. Changing the normal starts at that axis's model
+midpoint. The resulting lines overlay the unchanged 3D model and appear in a
+separate fitted 2D profile; named world-coordinate ranges and spans remain
+approximate mesh measurements, not sourced dimensions. No camera preset,
+selection, visibility or model cut is applied. Hidden geometry is excluded.
+Invalid offsets retain the last valid section with an explicit error; an
+empty intersection is reported instead of reusing an old contour.
+Coplanar triangles are omitted and counted, with the plane tolerance shown.
+The profile does not establish closed loops, area, watertightness or an exact
+CAD section. Like picked points, sections are per-view inspection state:
+staging and comparison toggles retain them; Apply/reload resets them.
+
+**Approximate visual highlighting** is a separate, opt-in visual aid. It compares
+the already checked current/prior packets, matching triangles within the same
+physical instance ID (or legacy component name), regardless of vertex order,
+at the displayed coordinate tolerance. Amber marks unmatched current triangles;
+magenta marks unmatched prior triangles when **Compare revisions** is visible.
+Visibility, camera, selection and pending revisions are not changed. The
+existing WebGL renderer redraws those mesh triangles; no replacement renderer,
+new packet fields, external assets or guardrails-summary integration is needed.
+
+This is not a Boolean shape difference or semantic feature-change evidence.
+Remeshing and component-ID changes can highlight unchanged shape. Coordinate
+matches within tolerance do not prove exact geometry or preservation.
+Colors/materials, sourced dimensions and declared preservation scopes are not
+comparison inputs. Counts describe unmatched triangles, including hidden ones;
+hidden components stay hidden. Staging and comparison toggles retain the
+displayed revision pair's highlighting; Apply/reload turns it off and discards
+its cached result rather than reusing old face indices on new geometry.
 
 In the same panel use **Load newer review** with the newer `review-state.json`.
 The packet and brief hashes are checked before staging an update. **Apply newer

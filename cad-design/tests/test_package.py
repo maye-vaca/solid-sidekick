@@ -96,9 +96,13 @@ class PackageTests(unittest.TestCase):
 
         notes = ["Long provenance and limitations " * 30,
                  "</p><script>throw Error('notes are text')</script>", "X" * 400]
+        name = "part_" + "X" * 160
+        metadata = {name: {"color": "#58b9c9", "material": "Illustrative material " * 15,
+                           "notes": "Long component provenance " * 60}}
         with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
-            path = write_mesh_viewer([("part", trimesh.creation.box())],
-                                     Path(directory) / "viewer.html", assumptions=notes)
+            path = write_mesh_viewer([(name, trimesh.creation.box())],
+                                     Path(directory) / "viewer.html", assumptions=notes,
+                                     title="Long model title " * 8, metadata=metadata)
             empty = write_mesh_viewer([("part", trimesh.creation.box())],
                                       Path(directory) / "empty.html")
             browser = pw.chromium.launch(executable_path=os.environ["CADKIT_BROWSER"], headless=True,
@@ -111,9 +115,30 @@ class PackageTests(unittest.TestCase):
                         page.on("pageerror", lambda error: errors.append(str(error)))
                         page.goto(path.as_uri())
                         page.wait_for_function("document.getElementById('status').textContent.startsWith('1 / 1')")
+                        self.assertTrue(page.locator("#component-panel").is_hidden())
+                        page.get_by_role("button", name="Components", exact=True).click()
                         self.assertFalse(page.locator("#assumptions-section").evaluate("e=>e.open"))
                         self.assertTrue(page.locator("#assumptions").is_hidden())
-                        self.assertLess(page.locator("canvas").bounding_box()["y"], 400)
+                        self.assertLess(page.locator("canvas").bounding_box()["y"], 500)
+                        for expanded in (False, True):
+                            page.locator("#navigation-controls").evaluate("(e,open)=>e.open=open", expanded)
+                            layout = page.evaluate("""()=>{
+                                const box=s=>document.querySelector(s).getBoundingClientRect();
+                                const model=box(".viewport"),tray=box(".toolbar"),parts=box("aside");
+                                return {height:model.height,below:tray.top>=model.bottom,
+                                    separate:parts.left>=model.right||parts.top>=tray.bottom,
+                                    fits:document.documentElement.scrollWidth<=innerWidth};
+                            }""")
+                            self.assertGreaterEqual(layout["height"], 300)
+                            self.assertTrue(layout["below"], layout)
+                            self.assertTrue(layout["separate"], layout)
+                            self.assertTrue(layout["fits"], layout)
+                        page.locator("#navigation-controls").evaluate("e=>e.open=false")
+                        page.locator("#components button").click()
+                        self.assertIn(metadata[name]["notes"], page.locator("#selected").text_content())
+                        self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+                        self.assertTrue(page.locator("aside").evaluate(
+                            "e=>e.scrollHeight<=e.clientHeight||getComputedStyle(e).overflowY==='auto'"))
                         summary = page.locator("#assumptions-section > summary")
                         summary.focus()
                         page.keyboard.press("Enter")
@@ -124,7 +149,7 @@ class PackageTests(unittest.TestCase):
                             "document.documentElement.scrollWidth<=innerWidth"))
                         page.keyboard.press("Space")
                         self.assertFalse(page.locator("#assumptions-section").evaluate("e=>e.open"))
-                        self.assertLess(page.locator("canvas").bounding_box()["y"], 400)
+                        self.assertLess(page.locator("canvas").bounding_box()["y"], 500)
                         page.goto(empty.as_uri())
                         page.wait_for_function("document.getElementById('status').textContent.startsWith('1 / 1')")
                         self.assertTrue(page.locator("#assumptions-section").is_hidden())
@@ -321,6 +346,8 @@ class PackageTests(unittest.TestCase):
                     return colored;
                 }""")
                 self.assertGreater(pixels, 1000)
+                self.assertTrue(page.locator("#component-panel").is_hidden())
+                page.get_by_role("button", name="Components", exact=True).click()
                 page.locator("#search").fill("standoff_2")
                 self.assertEqual(page.locator("#components .part:visible").count(), 1)
                 page.locator("#components .part:visible button").click()

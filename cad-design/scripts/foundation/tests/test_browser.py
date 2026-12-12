@@ -13,6 +13,169 @@ from cadkit.validation import check_browser, rendered_pixels
 
 @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER and install playwright for browser checks")
 class BrowserTests(unittest.TestCase):
+    def test_components_disclosure_preserves_state_and_keyboard_access(self):
+        from playwright.sync_api import sync_playwright
+
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            path = build().export(directory) / "viewer.html"
+            browser = pw.chromium.launch(
+                executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                context = browser.new_context(offline=True)
+                errors, remote = [], []
+                context.on("request", lambda request: remote.append(request.url)
+                           if request.url.startswith(("http:", "https:", "ws:", "wss:")) else None)
+                for theme in ("light", "dark"):
+                    for width in (1440, 375, 320):
+                        with self.subTest(theme=theme, width=width):
+                            page = context.new_page()
+                            page.set_viewport_size({"width": width, "height": 900})
+                            page.on("pageerror", lambda error: errors.append(str(error)))
+                            page.goto(path.as_uri())
+                            page.wait_for_function(
+                                "document.getElementById('status').textContent.startsWith('6 / 6')")
+                            page.get_by_label("Theme", exact=True).select_option(theme)
+                            toggle = page.get_by_role("button", name="Components", exact=True)
+                            panel = page.get_by_role("complementary", name="Components")
+                            self.assertEqual(toggle.get_attribute("aria-controls"), "component-panel")
+                            self.assertEqual(toggle.get_attribute("aria-expanded"), "false")
+                            self.assertTrue(page.locator("#component-panel").is_hidden())
+                            self.assertEqual(page.get_by_role("searchbox").count(), 0)
+                            closed_width = page.locator("#view").bounding_box()["width"]
+                            camera = page.evaluate("({yaw,pitch,center,span,zoom,pan})")
+                            geometry = page.locator("#model").text_content()
+                            toggle.focus()
+                            page.keyboard.press("Space")
+                            self.assertEqual(toggle.get_attribute("aria-expanded"), "true")
+                            self.assertTrue(panel.is_visible())
+                            self.assertEqual(page.evaluate("({yaw,pitch,center,span,zoom,pan})"), camera)
+                            page.keyboard.press("Tab")
+                            self.assertTrue(page.locator("#search").evaluate("e=>e===document.activeElement"))
+                            layout = page.evaluate("""()=>{
+                                const box=s=>document.querySelector(s).getBoundingClientRect();
+                                const model=box(".viewport"),tray=box(".toolbar"),panel=box("aside"),
+                                    toggle=box("#toggle-components"),fit=box("#fit");
+                                return {separate:panel.left>=model.right||panel.top>=tray.bottom,
+                                    fits:document.documentElement.scrollWidth<=innerWidth,
+                                    rightOfViews:toggle.left>=fit.right||toggle.top>=fit.bottom};
+                            }""")
+                            self.assertTrue(all(layout.values()), layout)
+                            if width > 850:
+                                self.assertLess(page.locator("#view").bounding_box()["width"], closed_width)
+                            page.locator("#search").fill("standoff_2")
+                            self.assertEqual(page.locator("#components .part:visible").count(), 1)
+                            page.locator("#components .part:visible button").click()
+                            page.locator("#isolate").click()
+                            page.locator("#focus").click()
+                            self.assertTrue(page.locator("#status").inner_text().startswith("1 / 6"))
+                            page.locator("#components .part:visible input").uncheck()
+                            state = page.evaluate(
+                                "({yaw,pitch,center,span,zoom,pan,selected,visible:parts.map(p=>p.visible)})")
+                            page.keyboard.press("Escape")
+                            self.assertTrue(page.locator("#component-panel").is_hidden())
+                            self.assertTrue(toggle.evaluate("e=>e===document.activeElement"))
+                            page.keyboard.press("Enter")
+                            self.assertEqual(page.locator("#search").input_value(), "standoff_2")
+                            self.assertEqual(page.evaluate(
+                                "({yaw,pitch,center,span,zoom,pan,selected,visible:parts.map(p=>p.visible)})"), state)
+                            self.assertEqual(page.locator("#components .part:visible button").get_attribute(
+                                "aria-pressed"), "true")
+                            self.assertFalse(page.locator("#components .part:visible input").is_checked())
+                            page.get_by_label("Theme", exact=True).select_option(
+                                "dark" if theme == "light" else "light")
+                            self.assertTrue(panel.is_visible())
+                            page.locator("#showAll").click()
+                            self.assertTrue(page.locator("#status").inner_text().startswith("6 / 6"))
+                            page.locator("#hideAll").click()
+                            self.assertTrue(page.locator("#status").inner_text().startswith("0 / 6"))
+                            page.locator("#showAll").click()
+                            toggle.click()
+                            self.assertTrue(page.locator("#component-panel").is_hidden())
+                            self.assertEqual(page.locator("#model").text_content(), geometry)
+                            self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+                            page.close()
+                self.assertFalse(errors, errors)
+                self.assertFalse(remote, remote)
+            finally:
+                browser.close()
+
+    def test_theme_system_preference_local_choice_and_unavailable_storage(self):
+        from playwright.sync_api import sync_playwright
+
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            path = build().export(directory) / "viewer.html"
+            browser = pw.chromium.launch(
+                executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                context = browser.new_context(offline=True, color_scheme="dark")
+                page = context.new_page()
+                errors, remote = [], []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.on("request", lambda request: remote.append(request.url)
+                        if request.url.startswith(("http:", "https:", "ws:", "wss:")) else None)
+                page.goto(path.as_uri())
+                page.wait_for_function("document.getElementById('status').textContent.startsWith('6 / 6')")
+                theme = page.get_by_label("Theme", exact=True)
+                self.assertEqual(theme.input_value(), "system")
+                self.assertEqual(page.evaluate("viewerTheme.current"), "dark")
+                page.emulate_media(color_scheme="light")
+                page.wait_for_function("viewerTheme.current==='light'")
+                page.get_by_role("button", name="Components", exact=True).click()
+                page.locator("#components button").first.click()
+                page.locator("#components input").last.uncheck()
+                page.locator("#view").focus()
+                page.keyboard.press("ArrowRight")
+                state = page.evaluate("({yaw,pitch,center,span,zoom,pan,selected,visible:parts.map(p=>p.visible)})")
+                geometry = page.locator("#model").text_content()
+                theme.focus()
+                page.keyboard.press("End")
+                page.wait_for_function("viewerTheme.current==='dark'")
+                self.assertEqual(theme.input_value(), "dark")
+                self.assertEqual(page.evaluate(
+                    "({yaw,pitch,center,span,zoom,pan,selected,visible:parts.map(p=>p.visible)})"), state)
+                self.assertEqual(page.locator("#model").text_content(), geometry)
+                page.emulate_media(color_scheme="dark")
+                page.emulate_media(color_scheme="light")
+                self.assertEqual(page.evaluate("viewerTheme.current"), "dark")
+                self.assertEqual(page.evaluate(
+                    "Array.from(gl.getParameter(gl.COLOR_CLEAR_VALUE)).map(v=>Math.round(v*255))"),
+                    [16, 25, 35, 255])
+                self.assertGreater(rendered_pixels(page), 1000)
+                page.reload()
+                page.wait_for_function("typeof gl!=='undefined'")
+                self.assertEqual(theme.input_value(), "dark")
+                self.assertEqual(page.evaluate("viewerTheme.current"), "dark")
+                theme.select_option("light")
+                self.assertEqual(page.evaluate(
+                    "Array.from(gl.getParameter(gl.COLOR_CLEAR_VALUE)).map(v=>Math.round(v*255))"),
+                    [240, 243, 246, 255])
+                self.assertGreater(rendered_pixels(page), 1000)
+                theme.select_option("system")
+                page.reload()
+                self.assertEqual(theme.input_value(), "system")
+                page.emulate_media(color_scheme="dark")
+                page.wait_for_function("viewerTheme.current==='dark'")
+                self.assertFalse(errors, errors)
+                self.assertFalse(remote, remote)
+                context.close()
+
+                context = browser.new_context(offline=True, color_scheme="dark")
+                context.add_init_script("""Object.defineProperty(window,"localStorage",{
+                    get(){throw new DOMException("Test storage denial","SecurityError");}});""")
+                page = context.new_page()
+                page.goto(path.as_uri())
+                page.wait_for_function("typeof gl!=='undefined'")
+                self.assertEqual(page.evaluate("viewerTheme.current"), "dark")
+                self.assertIn("storage is unavailable", page.locator("#theme-status").inner_text())
+                page.get_by_label("Theme", exact=True).select_option("light")
+                self.assertEqual(page.evaluate("viewerTheme.current"), "light")
+                self.assertIn("could not be saved", page.locator("#theme-status").inner_text())
+                self.assertGreater(rendered_pixels(page), 1000)
+            finally:
+                browser.close()
+
     def test_achromatic_and_colored_geometry_pass_but_blank_colored_background_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             for color in ("#000000", "#777777", "#ffffff", "#58b9c9"):
@@ -31,7 +194,7 @@ class BrowserTests(unittest.TestCase):
                         check_browser(output, 1, os.environ["CADKIT_BROWSER"])
                     viewer.write_text(
                         text.replace("gl.drawArrays(", "if(false)gl.drawArrays(")
-                        .replace("gl.clearColor(.063,.098,.137,1)", "gl.clearColor(1,0,0,1)"),
+                        .replace("gl.clearColor(...viewerTheme.background,1)", "gl.clearColor(1,0,0,1)"),
                         encoding="utf-8")
                     with self.assertRaisesRegex(ValueError, "no meaningful raster geometry"):
                         check_browser(output, 1, os.environ["CADKIT_BROWSER"])
@@ -57,6 +220,7 @@ class BrowserTests(unittest.TestCase):
                 self.assertIn("Millimetres", page.locator("#conventions").text_content())
                 self.assertIn("no load rating", page.locator("#assumptions").text_content())
                 self.assertTrue(page.locator("#error").is_hidden())
+                page.get_by_role("button", name="Components", exact=True).click()
                 for preset in ("top", "under", "front", "side", "iso"):
                     page.locator("#"+preset).click()
                     pixels = rendered_pixels(page)
