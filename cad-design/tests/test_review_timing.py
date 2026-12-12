@@ -131,6 +131,111 @@ class TimingTests(unittest.TestCase):
 
 
 class ReviewTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for theme checks")
+    def test_themes_preserve_pending_review_inspection_and_sync_new_frames(self):
+        from playwright.sync_api import sync_playwright
+
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            _, _, _, _, after, last = self.revisions(Path(directory))
+            browser = pw.chromium.launch(executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                                        args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                context = browser.new_context(offline=True, color_scheme="dark",
+                                              viewport={"width": 1440, "height": 1000})
+                page = context.new_page()
+                errors, remote = [], []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.on("request", lambda request: remote.append(request.url)
+                        if request.url.startswith(("http:", "https:", "ws:", "wss:")) else None)
+                page.goto((after / "review.html").as_uri())
+                page.wait_for_function("cadReview.getState().view")
+                current = page.frame(name="current")
+                current.wait_for_function("initialized && viewerTheme.current==='dark'")
+                page.locator("#show-comparison").check()
+                previous = page.frame(name="previous")
+                previous.wait_for_function("initialized && viewerTheme.current==='dark'")
+                self.assertTrue(current.locator(".theme-control").is_hidden())
+                page.locator("#top").click()
+                current.locator("#components button").first.click()
+                current.locator("#mesh-inspection > summary").click()
+                current.locator("#mesh-inspection-toggle").click()
+                point = current.evaluate("""()=>{
+                    const p=[72,5,2].map((v,a)=>(v-model.reviewFrame.origin_mm[a])/model.reviewFrame.scale_mm);
+                    const [x,y]=inspectionProject(p);return {x,y};
+                }""")
+                current.locator("#view").click(position=point)
+                page.keyboard.press("ArrowRight")
+                page.keyboard.press("Enter")
+                self.assertEqual(current.evaluate("inspection.points.length"), 2)
+                current.locator("#mesh-section > summary").click()
+                current.locator("#mesh-section-enabled").check()
+                section = current.evaluate("meshSection.segments")
+                points = current.evaluate("inspection.points")
+                self.assertTrue(section)
+                page.locator("#load").set_input_files(last / "review-state.json")
+                page.wait_for_function("!!cadReview.getState().pending")
+                staged = page.evaluate("cadReview.getState()")
+                packet = page.locator("#review-data").text_content()
+                theme = page.get_by_label("Theme", exact=True)
+                for value in ("light", "dark"):
+                    theme.select_option(value)
+                    for frame in (current, previous):
+                        frame.wait_for_function("(value)=>viewerTheme.current===value", arg=value)
+                    self.assertEqual(page.evaluate("cadReview.getState()"), staged)
+                    self.assertEqual(page.locator("#review-data").text_content(), packet)
+                    self.assertEqual(current.evaluate("inspection.points"), points)
+                    self.assertEqual(current.evaluate("meshSection.segments"), section)
+                    self.assertTrue(current.evaluate("inspection.enabled && meshSection.enabled"))
+                    self.assertGreater(current.evaluate(
+                        "getComputedStyle(document.getElementById('mesh-section-path')).stroke.length"), 0)
+                    for width in (1440, 375, 320):
+                        page.set_viewport_size({"width": width, "height": 1000})
+                        for frame in (page.main_frame, current, previous):
+                            self.assertTrue(frame.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+                            failures = frame.evaluate("""()=>{
+                                const luminance=color=>{
+                                    const rgb=color.match(/[\\d.]+/g).slice(0,3).map(Number).map(v=>v/255);
+                                    return rgb.map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+                                        .reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+                                };
+                                return [...document.body.querySelectorAll("*")]
+                                    .filter(e=>e.getClientRects().length&&!e.closest("button:disabled")&&
+                                        !["SCRIPT","STYLE"].includes(e.tagName)&&
+                                        [...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim()))
+                                    .flatMap(e=>{
+                                        const style=getComputedStyle(e);let parent=e,bg="rgba(0, 0, 0, 0)";
+                                        while(parent&&bg==="rgba(0, 0, 0, 0)"){
+                                            bg=getComputedStyle(parent).backgroundColor;parent=parent.parentElement;}
+                                        const [low,high]=[luminance(style.color),luminance(bg)].sort((a,b)=>a-b);
+                                        const ratio=(high+.05)/(low+.05);
+                                        return ratio>=4.5?[]:[{id:e.id,tag:e.tagName,ratio}];
+                                    });
+                            }""")
+                            self.assertFalse(failures, (value, width, frame.name, failures))
+                        self.assertTrue(current.evaluate("""()=>{
+                            const model=canvas.getBoundingClientRect();
+                            const tray=document.querySelector(".toolbar").getBoundingClientRect();
+                            return model.height>=300&&tray.top>=model.bottom;
+                        }"""))
+                page.locator("#apply").click()  # Isolated automated fixture, not user acceptance.
+                page.wait_for_function("cadReview.getState().revision.id==='widest'")
+                for frame in (current, previous):
+                    frame.wait_for_function("initialized && viewerTheme.current==='dark'")
+                self.assertEqual(page.evaluate("cadReview.getState().view"), staged["view"])
+                self.assertEqual(theme.input_value(), "dark")
+                page.reload()
+                page.wait_for_function("cadReview.getState().blocked")
+                self.assertEqual(theme.input_value(), "dark")
+                page.locator("#load").set_input_files(last / "review-state.json")
+                page.locator("#apply").click()
+                page.wait_for_function("!cadReview.getState().blocked")
+                page.frame(name="current").wait_for_function("initialized && viewerTheme.current==='dark'")
+                self.assertEqual(page.evaluate("cadReview.getState().view"), staged["view"])
+                self.assertFalse(errors, errors)
+                self.assertFalse(remote, remote)
+            finally:
+                browser.close()
+
     @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for accessible review checks")
     def test_single_view_comparison_keyboard_controls_and_narrow_reflow(self):
         from playwright.sync_api import sync_playwright

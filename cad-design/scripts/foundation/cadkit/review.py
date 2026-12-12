@@ -11,7 +11,7 @@ import trimesh
 
 from .revision import canonical, sha256, validate_snapshot, verify_export
 from .scene import packed_geometry, script_json
-from .viewer import HTML
+from .viewer import HTML, THEME_CONTROL, THEME_CSS, THEME_SCRIPT
 
 
 BRIDGE = r'''
@@ -23,9 +23,9 @@ BRIDGE = r'''
 .mesh-section-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .mesh-section-controls input[type=number]{width:14ch;max-width:100%}
 .mesh-section-controls select,.mesh-section-controls input[type=number]{min-height:36px;font:inherit}
-#mesh-section-profile{display:block;width:100%;height:180px;border:1px solid #8a9bad;
-border-radius:8px;background:#f0f3f6}
-#mesh-section-error{color:#9b2424}
+#mesh-section-profile{display:block;width:100%;height:180px;border:1px solid var(--border);
+border-radius:8px;background:var(--canvas-color)}
+#mesh-section-error{color:var(--error-text)}
 </style>
 <script>
 let quiet=false,initialized=false,lastAnnounced=null;
@@ -62,7 +62,7 @@ Section lines are overlays and may appear through surfaces.</p>
 <svg id="mesh-section-profile" role="img" aria-labelledby="mesh-section-title mesh-section-description"
 viewBox="0 0 1 1"><title id="mesh-section-title">Mesh section profile</title>
 <desc id="mesh-section-description"></desc>
-<path id="mesh-section-path" fill="none" stroke="#2467a4" stroke-width="2"
+<path id="mesh-section-path" fill="none" stroke="var(--accent)" stroke-width="2"
 vector-effect="non-scaling-stroke"/></svg></div></details>`;
 el("navigation-controls").after(inspectionTools);
 function sectionMidpoint(axis){
@@ -75,12 +75,12 @@ canvas.setAttribute("aria-describedby",canvas.getAttribute("aria-describedby")+"
 const inspectionOverlay=document.createElementNS("http://www.w3.org/2000/svg","svg");
 inspectionOverlay.setAttribute("class","mesh-inspection-overlay");
 inspectionOverlay.setAttribute("aria-hidden","true");
-inspectionOverlay.innerHTML=`<path id="mesh-section-overlay" stroke="#2467a4" stroke-width="2" fill="none"/>
-<path id="mesh-inspection-cross" stroke="#2467a4" stroke-width="2" fill="none"/>
-<line id="mesh-inspection-line" stroke="#a65c00" stroke-width="2"/>
-<g id="mesh-inspection-a"><circle r="5" fill="#ffc45c" stroke="#101923" stroke-width="2"/>
+inspectionOverlay.innerHTML=`<path id="mesh-section-overlay" stroke="var(--accent)" stroke-width="2" fill="none"/>
+<path id="mesh-inspection-cross" stroke="var(--accent)" stroke-width="2" fill="none"/>
+<line id="mesh-inspection-line" stroke="var(--measurement)" stroke-width="2"/>
+<g id="mesh-inspection-a"><circle r="5" fill="var(--marker)" stroke="#101923" stroke-width="2"/>
 <text x="9" y="-9" fill="white" stroke="#101923" stroke-width="3" paint-order="stroke">A</text></g>
-<g id="mesh-inspection-b"><circle r="5" fill="#ffc45c" stroke="#101923" stroke-width="2"/>
+<g id="mesh-inspection-b"><circle r="5" fill="var(--marker)" stroke="#101923" stroke-width="2"/>
 <text x="9" y="-9" fill="white" stroke="#101923" stroke-width="3" paint-order="stroke">B</text></g>`;
 canvas.parentElement.style.position="relative";
 canvas.after(inspectionOverlay);
@@ -326,6 +326,7 @@ function announce(){
 draw=function(){originalDraw();drawMeshHighlight();drawInspection();announce();};
 window.addEventListener("message",e=>{
  if(e.source!==parent||e.data?.revision!==model.reviewIdentity)return;
+ if(e.data.kind==="cad-review-theme"){viewerTheme.setPreference(e.data.theme);return;}
  if(e.data.kind==="cad-review-highlight"){meshHighlight=e.data.highlight;draw();return;}
  if(e.data.kind!=="cad-review-apply")return;
  const s=e.data.state,f=model.reviewFrame;quiet=true;
@@ -352,45 +353,46 @@ PAGE = r'''<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CAD revision review</title>
 <style>
+__THEME_CSS__
 *{box-sizing:border-box}[hidden]{display:none!important}
-html{color-scheme:light}
-body{margin:0;background:#f0f3f6;color:#17212e;font:14px/1.5 system-ui}
+body{margin:0;background:var(--canvas-color);color:var(--text);font:14px/1.5 system-ui}
 header{padding:18px 24px 12px;display:flex;flex-wrap:wrap;gap:6px 20px;align-items:flex-start}
 h1{font-size:21px;line-height:1.3;margin:0;overflow-wrap:anywhere;min-width:0}
-p{margin:6px 0;overflow-wrap:anywhere}.muted{color:#526174}
+p{margin:6px 0;overflow-wrap:anywhere}.muted{color:var(--muted)}
 header>.heading,header>p,header>details[open],#comparison-controls{flex-basis:100%}
 header>.muted{font-size:12px;margin:0}
 .heading,.toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .heading{justify-content:space-between}
-.toolbar{padding:4px 10px;background:#fff;border:1px solid #d5dce3;border-radius:10px}
+.toolbar{padding:4px 10px;background:var(--surface);border:1px solid var(--divider);border-radius:10px}
 button,input,summary{font:inherit}button,summary,.compare-option{min-height:36px}
-button{background:#fff;color:#24374a;border:1px solid #8a9bad;border-radius:7px;
-padding:7px 12px;cursor:pointer}button:hover{background:#e8f0f8}
+button{background:var(--control);color:var(--control-text);border:1px solid var(--border);border-radius:7px;
+padding:7px 12px;cursor:pointer}button:hover{background:var(--hover)}
 button:disabled{opacity:.55;cursor:not-allowed}
-:focus-visible{outline:3px solid #2467a4;outline-offset:3px}
-summary{cursor:pointer;padding:7px 0;width:fit-content;color:#24374a}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+summary{cursor:pointer;padding:7px 0;width:fit-content;color:var(--control-text)}
 details{min-width:0}details[open]{margin-bottom:8px}
 .compare-option{display:inline-flex;align-items:center;gap:8px}
-input[type=checkbox]{width:24px;height:24px;accent-color:#2467a4}
+input[type=checkbox]{width:24px;height:24px;accent-color:var(--accent)}
 input[type=file]{display:block;width:100%;max-width:100%;padding:8px 0}
 .update-actions label{min-width:0;max-width:100%}
 .update-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.badge{font-size:12px;color:#526174;background:#fff;border:1px solid #8a9bad;
+.badge{font-size:12px;color:var(--muted);background:var(--surface);border:1px solid var(--border);
 border-radius:99px;padding:4px 10px}
-#message{color:#805000;white-space:pre-wrap}#message:empty{margin:0}
+#message{color:var(--notice);white-space:pre-wrap}#message:empty{margin:0}
 .views{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:12px 16px}
 .views.comparing{grid-template-columns:repeat(2,minmax(0,1fr))}
 .views section{min-width:0}iframe{display:block;width:100%;height:max(620px,calc(100dvh - 190px));
-border:1px solid #d5dce3;border-radius:12px;background:#f0f3f6}
-h2{font-size:12px;font-weight:600;color:#526174;margin:0 0 8px}
-.skip{position:absolute;top:-100px;left:12px;background:#fff;color:#17212e;padding:10px;z-index:2}
+border:1px solid var(--divider);border-radius:12px;background:var(--canvas-color)}
+h2{font-size:12px;font-weight:600;color:var(--muted);margin:0 0 8px}
+.skip{position:absolute;top:-100px;left:12px;background:var(--surface);color:var(--text);padding:10px;z-index:2}
 .skip:focus{top:8px}
 @media(max-width:900px){.views.comparing{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:480px){header{padding:16px 12px 10px}.views{padding:10px 8px}}
 @media(forced-colors:active){button,iframe,.badge{border-color:CanvasText}:focus-visible{outline-color:Highlight}}
-</style></head><body><a class="skip" href="#model-views">Skip to model</a>
+</style><script>__THEME_SCRIPT__</script></head><body><a class="skip" href="#model-views">Skip to model</a>
 <header><div class="heading"><h1 id="review-title">CAD revision review</h1>
-<span class="badge">Unchecked snapshot / mm</span></div>
+<span class="badge">Unchecked snapshot / mm</span>__THEME_CONTROL__</div>
+<p id="theme-status" role="status"></p>
 <p class="muted">Concept preview. Fit and fabrication safety are not verified.</p>
 <div class="toolbar"><label class="compare-option">
 <input id="show-comparison" type="checkbox" aria-controls="comparison-controls previous-panel" disabled>
@@ -477,6 +479,11 @@ function persist(){
 }
 function send(id){if(view&&active[id])el(id).contentWindow.postMessage({
  kind:"cad-review-apply",revision:active[id].snapshot.identity.brief_sha256,state:view},"*");}
+function sendTheme(id){
+ if(active?.[id])el(id).contentWindow.postMessage({kind:"cad-review-theme",
+ revision:active[id].snapshot.identity.brief_sha256,theme:viewerTheme.current},"*");
+}
+window.addEventListener("cad-theme-change",()=>frames.forEach(sendTheme));
 function sendHighlights(id){
  if(!active[id])return;
  el(id).contentWindow.postMessage({kind:"cad-review-highlight",
@@ -620,7 +627,7 @@ function render(data){
 window.addEventListener("message",e=>{
  const id=frames.find(id=>el(id).contentWindow===e.source);if(!id||!active||blocked)return;
  if(e.data?.revision!==active[id]?.snapshot.identity.brief_sha256)return;
- if(e.data?.kind==="cad-review-ready"){send(id);sendHighlights(id);return;}
+ if(e.data?.kind==="cad-review-ready"){sendTheme(id);send(id);sendHighlights(id);return;}
  if(e.data?.kind!=="cad-review-state")return;
  const state=e.data.state;
  if(state.interacting)interacting.add(id);else interacting.delete(id);
@@ -694,7 +701,8 @@ for(const id of ["front","top","side","iso"])el(id).onclick=()=>resetCamera(id);
  render(data);
  }catch(e){blocked=true;notice("Review could not be opened: "+e.message);}
 })();
-</script></body></html>'''
+</script></body></html>'''.replace("__THEME_CSS__", THEME_CSS).replace(
+    "__THEME_SCRIPT__", THEME_SCRIPT).replace("__THEME_CONTROL__", THEME_CONTROL)
 
 
 def read_packet(path):

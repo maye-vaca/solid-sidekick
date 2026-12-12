@@ -55,61 +55,136 @@ def viewer_data(components):
     return {key: packed[key] for key in ("parts", "extent", "bounds")}
 
 
+THEME_CSS = r'''
+:root{color-scheme:light;--canvas-color:#f0f3f6;--text:#17212e;--muted:#526174;
+--surface:#fff;--control:#fff;--control-text:#24374a;--border:#8a9bad;--divider:#d5dce3;
+--hover:#e8f0f8;--selected:#e3effb;--selected-text:#174e83;--accent:#2467a4;
+--error-background:#fff0ee;--error-text:#9b2424;--error-border:#be4646;--notice:#805000;
+--measurement:#a65c00;--marker:#ffc45c;--shadow:#18283a0c}
+:root[data-theme=dark]{color-scheme:dark;--canvas-color:#101923;--text:#edf3f7;--muted:#b9c9d3;
+--surface:#172634;--control:#263e50;--control-text:#edf3f7;--border:#8da7b8;--divider:#354b5b;
+--hover:#36536a;--selected:#305467;--selected-text:#edf3f7;--accent:#70d7e9;
+--error-background:#5e2027;--error-text:#fff;--error-border:#ff9b9b;--notice:#ffd080;
+--measurement:#ffd080;--marker:#ffd080;--shadow:#00000026}
+.theme-control{display:inline-flex;align-items:center;gap:8px;min-height:36px;color:var(--control-text)}
+.theme-control select{font:inherit;min-height:36px;max-width:100%;padding:5px 8px;
+background:var(--control);color:var(--control-text);border:1px solid var(--border);border-radius:7px}
+#theme-status{font-size:12px;color:var(--notice);overflow-wrap:anywhere;flex-basis:100%}
+#theme-status:empty{display:none}
+'''
+
+
+THEME_SCRIPT = r'''
+const viewerTheme=(()=>{
+ const root=document.documentElement,system=matchMedia("(prefers-color-scheme: dark)");
+ const framed=window.parent!==window,key="cadkit-viewer-theme",choices=["system","light","dark"];
+ let preference="system",warning="",background=[];
+ function controls(){
+  const control=document.getElementById("theme"),status=document.getElementById("theme-status");
+  if(control)control.value=preference;
+  if(status)status.textContent=warning;
+ }
+ function apply(){
+  const theme=preference==="system"?(system.matches?"dark":"light"):preference;
+  const changed=root.dataset.theme!==theme;root.dataset.theme=theme;
+  const color=getComputedStyle(root).getPropertyValue("--canvas-color").trim();
+  background=color.match(/[a-f0-9]{2}/gi).map(value=>parseInt(value,16)/255);
+  controls();
+  if(changed)window.dispatchEvent(new Event("cad-theme-change"));
+ }
+ function setPreference(value,save=false){
+  if(!choices.includes(value))throw Error("Invalid viewer theme");
+  preference=value;
+  if(save){
+   try{localStorage.setItem(key,value);warning="";}
+   catch(error){warning="Theme preference could not be saved; this choice is active for this page. "+error.message;}
+  }
+  apply();
+ }
+ if(!framed){
+  try{
+   const saved=localStorage.getItem(key);
+   if(saved!==null){
+    if(choices.includes(saved))preference=saved;
+    else warning="Saved theme preference is invalid; using the system setting.";
+   }
+  }catch(error){warning="Theme preference storage is unavailable; choose a theme for this page. "+error.message;}
+ }
+ apply();
+ system.addEventListener("change",()=>{if(preference==="system")apply();});
+ document.addEventListener("DOMContentLoaded",()=>{
+  controls();
+  document.getElementById("theme").addEventListener("change",event=>setPreference(event.target.value,!framed));
+ });
+ return {setPreference,get current(){return root.dataset.theme;},
+  get preference(){return preference;},get background(){return background;}};
+})();
+'''
+
+
+THEME_CONTROL = r'''<div class="theme-control"><label for="theme">Theme</label><select id="theme">
+<option value="system">System</option><option value="light">Light</option>
+<option value="dark">Dark</option></select></div>'''
+
+
 HTML = r'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>STL component viewer</title>
 <style>
+__THEME_CSS__
 *{box-sizing:border-box}[hidden]{display:none!important}
-html{color-scheme:light}
-body{margin:0;background:#f0f3f6;color:#17212e;font:14px/1.5 system-ui}
+body{margin:0;background:var(--canvas-color);color:var(--text);font:14px/1.5 system-ui}
 header{padding:18px 24px 12px;display:flex;flex-wrap:wrap;gap:0 20px;align-items:flex-start}
-h1{font-size:21px;line-height:1.3;margin:0;flex-basis:100%}
-p{margin:6px 0;color:#526174}.caveat{flex-basis:100%;font-size:12px}
+.heading{display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;
+gap:8px 20px;flex-basis:100%;min-width:0}
+h1{font-size:21px;line-height:1.3;margin:0;min-width:0;flex:1}
+p{margin:6px 0;color:var(--muted)}.caveat{flex-basis:100%;font-size:12px}
 button,input,select{font:inherit}
-button{background:#fff;color:#24374a;border:1px solid #8a9bad;border-radius:7px;
-padding:7px 10px;min-height:36px;cursor:pointer}button:hover{background:#e8f0f8}
+button{background:var(--control);color:var(--control-text);border:1px solid var(--border);border-radius:7px;
+padding:7px 10px;min-height:36px;cursor:pointer}button:hover{background:var(--hover)}
 button:disabled{opacity:.55;cursor:not-allowed}
-button[aria-pressed=true]{background:#e3effb;border-color:#2467a4;color:#174e83}
-:focus-visible{outline:3px solid #2467a4;outline-offset:3px}
-input[type=checkbox]{width:24px;height:24px;accent-color:#2467a4}
-input[type=number],select{background:#fff;color:#24374a;border:1px solid #8a9bad;border-radius:5px}
-summary{cursor:pointer;min-height:36px;padding:7px 0;width:fit-content;color:#24374a}
+button[aria-pressed=true]{background:var(--selected);border-color:var(--accent);color:var(--selected-text)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+input[type=checkbox]{width:24px;height:24px;accent-color:var(--accent)}
+input[type=number],select{background:var(--control);color:var(--control-text);border:1px solid var(--border);border-radius:5px}
+summary{cursor:pointer;min-height:36px;padding:7px 0;width:fit-content;color:var(--control-text)}
 details{min-width:0}header details[open]{flex-basis:100%}
 #assumptions,header h1,#model-details p{overflow-wrap:anywhere}
 .embedded header{padding:6px 16px}
-.embedded .caveat{display:none}
+.embedded .caveat,.embedded .theme-control,.embedded #theme-status{display:none}
+.embedded .heading{display:contents}
 #navigation-controls{margin:0}#navigation-controls .actions{max-width:650px}
-.skip{position:absolute;top:-100px;left:12px;background:#fff;color:#17212e;padding:10px;z-index:2}
+.skip{position:absolute;top:-100px;left:12px;background:var(--surface);color:var(--text);padding:10px;z-index:2}
 .skip:focus{top:8px}.sr-only,.embedded header h1{position:absolute;width:1px;height:1px;padding:0;margin:-1px;
 overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 details .collapse-label{display:none}details[open] .expand-label{display:none}
 details[open] .collapse-label{display:inline}
 .toolbar{grid-area:controls;display:flex;flex-wrap:wrap;align-items:flex-start;gap:7px;
-padding:12px 14px;background:#fff;border:1px solid #d5dce3;border-radius:12px;
-box-shadow:0 4px 20px #18283a0c}
+padding:12px 14px;background:var(--surface);border:1px solid var(--divider);border-radius:12px;
+box-shadow:0 4px 20px var(--shadow)}
 .toolbar details[open]{flex-basis:100%}
 main{display:grid;grid-template-columns:minmax(0,1fr) 280px;
 grid-template-areas:"model components" "controls components";gap:12px;padding:0 24px 20px}
 .viewport{grid-area:model;height:clamp(320px,calc(100dvh - 250px),900px);min-width:0;
-background:#f0f3f6;border:1px solid #d5dce3;border-radius:12px;overflow:hidden}
+background:var(--canvas-color);border:1px solid var(--divider);border-radius:12px;overflow:hidden}
 canvas{width:100%;height:100%;display:block;touch-action:none}
-.viewport:focus-within{outline:3px solid #2467a4;outline-offset:3px}
+.viewport:focus-within{outline:3px solid var(--accent);outline-offset:3px}
 .embedded .viewport{height:clamp(320px,calc(100dvh - 145px),900px)}
 aside{grid-area:components;display:flex;flex-direction:column;min-height:0;
-max-height:calc(100dvh - 150px);min-width:0;overflow:auto;background:#fff;
-border:1px solid #d5dce3;border-radius:12px;padding:14px}
-aside h2{font-size:14px;margin:0 0 8px;color:#24374a}
-#search{background:#fff;color:#17212e;border:1px solid #8a9bad;border-radius:6px;
+max-height:calc(100dvh - 150px);min-width:0;overflow:auto;background:var(--surface);
+border:1px solid var(--divider);border-radius:12px;padding:14px}
+aside h2{font-size:14px;margin:0 0 8px;color:var(--control-text)}
+#search{background:var(--control);color:var(--text);border:1px solid var(--border);border-radius:6px;
 padding:8px;width:100%}.actions{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0}
-#search::placeholder{color:#526174;opacity:1}
+#search::placeholder{color:var(--muted);opacity:1}
 .actions button{padding:6px;font-size:13px}#components{overflow:auto;flex:1;min-height:100px}
 .part{display:flex;align-items:center;gap:7px;border-radius:4px;padding:3px}
-.part[hidden]{display:none}.part.selected{background:#e3effb}.part input{flex:none}.part button{border:0;background:none;
+.part[hidden]{display:none}.part.selected{background:var(--selected)}.part input{flex:none}.part button{border:0;background:none;
 padding:6px 2px;text-align:left;overflow-wrap:anywhere;min-width:0;flex:1}
-.swatch{width:10px;height:10px;border:1px solid #c9d1d7;flex:none}
+.swatch{width:10px;height:10px;border:1px solid var(--border);flex:none}
 #selected,#status,#filterStatus{font-size:12px;overflow-wrap:anywhere}#selected{margin:10px 0 0}
-#error{background:#fff0ee;color:#9b2424;border:1px solid #be4646;
+#error{background:var(--error-background);color:var(--error-text);border:1px solid var(--error-border);
 padding:14px 20px;margin:0 16px 12px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:850px){header{padding:16px 12px 8px}
 main{grid-template-columns:minmax(0,1fr);grid-template-areas:"model" "controls" "components";
@@ -118,9 +193,10 @@ padding:0 10px 12px}
 aside,.embedded aside{height:320px;max-height:none}.toolbar{padding:10px}}
 @media(forced-colors:active){button,#search,.viewport,aside{border-color:CanvasText}
 :focus-visible{outline-color:Highlight}.part.selected{outline:2px solid Highlight}}
-</style></head><body>
+</style><script>__THEME_SCRIPT__</script></head><body>
 <a class="skip" href="#model-main">Skip to model</a>
-<header><h1 id="model-title">Model viewer</h1>
+<header><div class="heading"><h1 id="model-title">Model viewer</h1>__THEME_CONTROL__</div>
+<p id="theme-status" role="status"></p>
 <p class="caveat">Concept preview only; physical fit and fabrication safety are not verified.</p>
 <details id="model-details"><summary>Model details</summary>
 <p id="summary">Loading meshes...</p>
@@ -222,7 +298,7 @@ const ratio=Math.min(devicePixelRatio||1,2);
 const targetWidth=Math.round(width*ratio),targetHeight=Math.round(height*ratio);
 if(canvas.width!==targetWidth||canvas.height!==targetHeight){
 canvas.width=targetWidth;canvas.height=targetHeight;}
-gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(240/255,243/255,246/255,1);
+gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(...viewerTheme.background,1);
 gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
 const scale=Math.min(width,height)/span*zoom;
 gl.uniform3fv(uniforms.center,center);
@@ -316,8 +392,10 @@ el("conventions").textContent=model.coordinateSystem||"Original coordinates pres
 el("assumptions").textContent=(model.assumptions||[]).join(" | ");
 el("assumptions-section").hidden=!(model.assumptions||[]).length;
 el("search").dispatchEvent(new Event("input"));
+window.addEventListener("cad-theme-change",()=>draw());
 new ResizeObserver(draw).observe(canvas);fit(visibleIndices());
-</script></body></html>'''
+</script></body></html>'''.replace("__THEME_CSS__", THEME_CSS).replace(
+    "__THEME_SCRIPT__", THEME_SCRIPT).replace("__THEME_CONTROL__", THEME_CONTROL)
 
 
 def write_mesh_viewer(components, output, *, title="STL component viewer", units="unspecified",

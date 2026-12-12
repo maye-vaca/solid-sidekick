@@ -98,6 +98,16 @@ for larger component lists. This presentation is included in newly scaffolded
 projects; existing historical exports are not rewritten. Rendering, units,
 offline single-file packaging and the optional backend contract are unchanged.
 
+The **Theme** selector offers **System**, **Light** and **Dark** in standalone
+and review pages. System follows the browser's color preference initially;
+an explicit choice is saved locally when browser storage is available.
+Storage is optional: a visible notice explains read/save failures and the
+selected theme still works for the open page. The review shell supplies its
+theme to both sandboxed views, including after Apply, without granting them
+storage access. Theme changes only repaint the UI, canvas and approximate
+inspection overlays; they do not stage or apply geometry, reset the camera,
+selection or visibility, clear measurements, or change packet identity.
+
 Both views use one physical-mm orthographic frame, not independently
 normalized fits. Camera, zoom, pan and component-ID visibility synchronize.
 Presets deliberately reset the shared camera. Ordinary interaction does not.
