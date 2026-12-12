@@ -91,9 +91,17 @@ The short unchecked-snapshot and concept/fit/safety caveats remain visible.
 
 Fresh lightweight exports use a pale neutral canvas, dark text and restrained
 blue controls. The compact view-control tray sits below, not over, the model;
-components stay alongside it on wide screens and follow the tray on narrow
-screens. Expanded notes and inspection tools take normal document space rather
-than covering geometry. Long names and controls wrap, with scrolling available
+the **Components** button at the right of that tray reveals the component picker.
+The picker starts closed to leave the full model width available. When opened,
+it sits alongside the model on wide screens and follows the tray on narrow
+screens. Its search, visibility checkboxes, selection, Show/Hide all, Isolate
+selected and Fit selected controls remain available. Enter or Space operates
+the disclosure button; Tab reaches the picker and Escape from within it closes
+it and returns focus to the button. Closing and reopening retains the filter,
+selection and visibility without resetting the camera or applying a revision.
+Each comparison view has its own disclosure. Expanded notes and inspection tools
+take normal document space rather than covering geometry. Long names and controls
+wrap, with scrolling available
 for larger component lists. This presentation is included in newly scaffolded
 projects; existing historical exports are not rewritten. Rendering, units,
 offline single-file packaging and the optional backend contract are unchanged.
@@ -120,6 +128,9 @@ and Home to fit visible geometry. **Move / zoom** also exposes click/tap
 alternatives to dragging and scrolling. Components have named visibility
 checkboxes, selection buttons with pressed states, dimensions and materials.
 Model metadata and assumptions remain in keyboard-operable disclosures.
+Input boundaries contrast by at least 3:1 with adjacent surfaces in both themes.
+Filter-result counts use a polite, atomic status region without moving focus
+or changing geometry visibility.
 These controls and source/DOM checks are accessibility improvements, not a
 claim of WCAG conformance or screen-reader/assistive-technology certification.
 

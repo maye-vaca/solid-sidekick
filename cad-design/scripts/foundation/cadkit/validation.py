@@ -364,6 +364,9 @@ def check_browser(output, count, executable):
                 pixels[preset] = rendered_pixels(page)
                 require(pixels[preset] > 1000, f"{preset}: no meaningful raster geometry")
             temporary = capture_evidence(page, output)
+            components_toggle = page.locator("#toggle-components")
+            if components_toggle.count() and components_toggle.get_attribute("aria-expanded") == "false":
+                components_toggle.click()
             name = page.locator("#components .part button").first.inner_text()
             page.locator("#search").fill(name)
             require(page.locator("#components .part:visible").count() >= 1, "Search failed")

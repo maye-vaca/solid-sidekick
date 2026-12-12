@@ -131,6 +131,97 @@ class TimingTests(unittest.TestCase):
 
 
 class ReviewTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for accessibility checks")
+    def test_input_boundary_contrast_and_live_filter_results(self):
+        from playwright.sync_api import sync_playwright
+
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            _, _, _, _, after, last = self.revisions(Path(directory))
+            browser = pw.chromium.launch(executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                                        args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                context = browser.new_context(offline=True, viewport={"width": 1440, "height": 1000})
+                page = context.new_page()
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                for filename in ("viewer.html", "review.html"):
+                    page.goto((after / filename).as_uri())
+                    if filename == "review.html":
+                        page.wait_for_function("cadReview.getState().view")
+                        page.locator("#show-comparison").check()
+                        frames = [page.frame(name="current"), page.frame(name="previous")]
+                        for frame in frames:
+                            frame.wait_for_function("typeof initialized!=='undefined' && initialized")
+                        page.locator("#load").set_input_files(last / "review-state.json")
+                        page.wait_for_function("!!cadReview.getState().pending")
+                        review_state = page.evaluate("cadReview.getState()")
+                    else:
+                        page.wait_for_function("document.getElementById('status').textContent.startsWith('1 / 1')")
+                        frames = [page.main_frame]
+                    for frame in frames:
+                        frame.get_by_role("button", name="Components", exact=True).click()
+                        if frame.locator("#mesh-inspection").count():
+                            frame.locator("#mesh-inspection > summary").click()
+                            frame.locator("#mesh-section > summary").click()
+                    for theme in ("light", "dark"):
+                        page.get_by_label("Theme", exact=True).select_option(theme)
+                        for frame in frames:
+                            frame.wait_for_function("(theme)=>viewerTheme.current===theme", arg=theme)
+                            with self.subTest(view=filename, frame=frame.name, theme=theme, criterion="1.4.11"):
+                                ratios = frame.locator("input[type=search],input[type=number]").evaluate_all(
+                                    """fields=>fields.map(e=>{
+                                        const luminance=color=>color.match(/[\\d.]+/g).slice(0,3)
+                                            .map(v=>Number(v)/255)
+                                            .map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+                                            .reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+                                        const contrast=(a,b)=>{
+                                            const [low,high]=[luminance(a),luminance(b)].sort((a,b)=>a-b);
+                                            return (high+.05)/(low+.05);
+                                        };
+                                        const style=getComputedStyle(e);let parent=e.parentElement;
+                                        while(getComputedStyle(parent).backgroundColor==="rgba(0, 0, 0, 0)")
+                                            parent=parent.parentElement;
+                                        return {id:e.id,visible:!!e.getClientRects().length,
+                                            inside:contrast(style.borderTopColor,style.backgroundColor),
+                                            outside:contrast(style.borderTopColor,getComputedStyle(parent).backgroundColor)};
+                                    })""")
+                                self.assertTrue(ratios)
+                                for ratio in ratios:
+                                    self.assertTrue(ratio["visible"], ratio)
+                                    self.assertGreaterEqual(ratio["inside"], 3, ratio)
+                                    self.assertGreaterEqual(ratio["outside"], 3, ratio)
+                            with self.subTest(view=filename, frame=frame.name, theme=theme, criterion="4.1.3"):
+                                state = frame.evaluate(
+                                    "({yaw,pitch,center,span,zoom,pan,selected,visible:parts.map(p=>p.visible)})")
+                                model = frame.locator("#model").text_content()
+                                search, status = frame.locator("#search"), frame.locator("#filterStatus")
+                                for query, count in (("no-such-component", 0), ("plate", 1), ("", 1)):
+                                    search.fill(query)
+                                    self.assertEqual(frame.locator("#components .part:visible").count(), count)
+                                    self.assertTrue(status.inner_text().startswith(f"{count} filenames listed."))
+                                    self.assertIn("- status:", status.aria_snapshot())
+                                    self.assertTrue(search.evaluate("e=>e===document.activeElement"))
+                                self.assertEqual(frame.evaluate(
+                                    "({yaw,pitch,center,span,zoom,pan,selected,visible:parts.map(p=>p.visible)})"), state)
+                                self.assertEqual(frame.locator("#model").text_content(), model)
+                                if filename == "viewer.html":
+                                    session = context.new_cdp_session(page)
+                                    root = session.send("DOM.getDocument")["root"]["nodeId"]
+                                    node = session.send("DOM.querySelector",
+                                                        {"nodeId": root, "selector": "#filterStatus"})["nodeId"]
+                                    ax = session.send("Accessibility.getPartialAXTree",
+                                                      {"nodeId": node, "fetchRelatives": False})["nodes"][0]
+                                    self.assertEqual(ax["role"]["value"], "status")
+                                    properties = {p["name"]: p["value"]["value"] for p in ax["properties"]}
+                                    self.assertEqual(properties["live"], "polite")
+                                    self.assertTrue(properties["atomic"])
+                                    session.detach()
+                        if filename == "review.html":
+                            self.assertEqual(page.evaluate("cadReview.getState()"), review_state)
+                self.assertFalse(errors, errors)
+            finally:
+                browser.close()
+
     @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for theme checks")
     def test_themes_preserve_pending_review_inspection_and_sync_new_frames(self):
         from playwright.sync_api import sync_playwright
@@ -150,12 +241,13 @@ class ReviewTests(unittest.TestCase):
                 page.goto((after / "review.html").as_uri())
                 page.wait_for_function("cadReview.getState().view")
                 current = page.frame(name="current")
-                current.wait_for_function("initialized && viewerTheme.current==='dark'")
+                current.wait_for_function("typeof initialized!=='undefined' && initialized && viewerTheme.current==='dark'")
                 page.locator("#show-comparison").check()
                 previous = page.frame(name="previous")
-                previous.wait_for_function("initialized && viewerTheme.current==='dark'")
+                previous.wait_for_function("typeof initialized!=='undefined' && initialized && viewerTheme.current==='dark'")
                 self.assertTrue(current.locator(".theme-control").is_hidden())
                 page.locator("#top").click()
+                current.get_by_role("button", name="Components", exact=True).click()
                 current.locator("#components button").first.click()
                 current.locator("#mesh-inspection > summary").click()
                 current.locator("#mesh-inspection-toggle").click()
@@ -177,6 +269,8 @@ class ReviewTests(unittest.TestCase):
                 staged = page.evaluate("cadReview.getState()")
                 packet = page.locator("#review-data").text_content()
                 theme = page.get_by_label("Theme", exact=True)
+                current.get_by_role("button", name="Components", exact=True).click()
+                self.assertTrue(current.locator("#component-panel").is_hidden())
                 for value in ("light", "dark"):
                     theme.select_option(value)
                     for frame in (current, previous):
@@ -186,6 +280,10 @@ class ReviewTests(unittest.TestCase):
                     self.assertEqual(current.evaluate("inspection.points"), points)
                     self.assertEqual(current.evaluate("meshSection.segments"), section)
                     self.assertTrue(current.evaluate("inspection.enabled && meshSection.enabled"))
+                    self.assertTrue(current.locator("#component-panel").is_hidden())
+                    current.get_by_role("button", name="Components", exact=True).click()
+                    self.assertTrue(current.locator("#component-panel").is_visible())
+                    self.assertEqual(page.evaluate("cadReview.getState()"), staged)
                     self.assertGreater(current.evaluate(
                         "getComputedStyle(document.getElementById('mesh-section-path')).stroke.length"), 0)
                     for width in (1440, 375, 320):
@@ -217,10 +315,11 @@ class ReviewTests(unittest.TestCase):
                             const tray=document.querySelector(".toolbar").getBoundingClientRect();
                             return model.height>=300&&tray.top>=model.bottom;
                         }"""))
+                    current.get_by_role("button", name="Components", exact=True).click()
                 page.locator("#apply").click()  # Isolated automated fixture, not user acceptance.
                 page.wait_for_function("cadReview.getState().revision.id==='widest'")
                 for frame in (current, previous):
-                    frame.wait_for_function("initialized && viewerTheme.current==='dark'")
+                    frame.wait_for_function("typeof initialized!=='undefined' && initialized && viewerTheme.current==='dark'")
                 self.assertEqual(page.evaluate("cadReview.getState().view"), staged["view"])
                 self.assertEqual(theme.input_value(), "dark")
                 page.reload()
@@ -229,7 +328,8 @@ class ReviewTests(unittest.TestCase):
                 page.locator("#load").set_input_files(last / "review-state.json")
                 page.locator("#apply").click()
                 page.wait_for_function("!cadReview.getState().blocked")
-                page.frame(name="current").wait_for_function("initialized && viewerTheme.current==='dark'")
+                page.frame(name="current").wait_for_function(
+                    "typeof initialized!=='undefined' && initialized && viewerTheme.current==='dark'")
                 self.assertEqual(page.evaluate("cadReview.getState().view"), staged["view"])
                 self.assertFalse(errors, errors)
                 self.assertFalse(remote, remote)
@@ -262,6 +362,7 @@ class ReviewTests(unittest.TestCase):
                 self.assertGreater(full_width, 1500)
                 self.assertLessEqual(current.locator("header h1").bounding_box()["height"], 1)
                 self.assertTrue(current.locator("#model-details").evaluate("e=>!e.open"))
+                self.assertTrue(current.locator("#component-panel").is_hidden())
 
                 canvas = current.locator("#view")
                 canvas.focus()
@@ -277,6 +378,7 @@ class ReviewTests(unittest.TestCase):
                 current.locator("#navigation-controls > summary").click()
                 current.locator('[data-camera="pan-right"]').click()
                 self.assertGreater(current.evaluate("pan[0]"), 0)
+                current.get_by_role("button", name="Components", exact=True).click()
                 current.locator('#components button').first.click()
                 self.assertEqual(current.locator('#components button').first.get_attribute("aria-pressed"), "true")
                 page.wait_for_function("cadReview.getState().view.selected==='plate'")
@@ -290,9 +392,12 @@ class ReviewTests(unittest.TestCase):
                 self.assertLess(page.locator("#current").bounding_box()["width"], full_width * .55)
                 previous = page.frame(name="previous")
                 previous.wait_for_function("typeof initialized!=='undefined' && initialized && selected===0")
+                self.assertTrue(previous.locator("#component-panel").is_hidden())
+                previous.get_by_role("button", name="Components", exact=True).click()
                 self.assertEqual(previous.locator('#components button').first.get_attribute("aria-pressed"), "true")
                 self.assertIn("plate | Size", previous.locator("#selected").text_content())
                 self.assertEqual(page.evaluate("cadReview.getState()"), state)
+                compare.focus()
                 page.keyboard.press("Space")
                 self.assertTrue(page.locator("#previous-panel").is_hidden())
                 self.assertEqual(page.evaluate("cadReview.getState()"), state)
@@ -313,6 +418,9 @@ class ReviewTests(unittest.TestCase):
                 current = page.frame(name="current")
                 current.wait_for_function("(hash)=>typeof initialized!=='undefined' && initialized && model.reviewIdentity===hash", arg=final_hash)
                 page.frame(name="previous").wait_for_function("typeof initialized!=='undefined' && initialized")
+                for frame in (current, page.frame(name="previous")):
+                    self.assertTrue(frame.locator("#component-panel").is_hidden())
+                    frame.get_by_role("button", name="Components", exact=True).click()
                 self.assertTrue(compare.is_checked())
                 self.assertTrue(page.locator("#previous-panel").is_visible())
                 current.locator("#mesh-inspection").evaluate("e=>e.open=true")
@@ -496,6 +604,7 @@ class ReviewTests(unittest.TestCase):
                 page.wait_for_function("cadReview.getState().view && !cadReview.getState().blocked")
                 current = page.frame(name="current")
                 current.wait_for_function("typeof initialized!=='undefined' && initialized")
+                current.get_by_role("button", name="Components", exact=True).click()
                 current.locator("#components button").first.click()
                 page.evaluate("cadReview.preset('top')")
                 current.evaluate("zoom=1.3;pan=[14,8];draw()")
@@ -652,6 +761,7 @@ class ReviewTests(unittest.TestCase):
                 page.wait_for_function("cadReview.getState().view && !cadReview.getState().blocked")
                 current = page.frame(name="current")
                 current.wait_for_function("typeof initialized!=='undefined' && initialized")
+                current.get_by_role("button", name="Components", exact=True).click()
                 current.locator("#components button").first.click()
                 before = page.evaluate("cadReview.getState()")
                 mesh = current.evaluate("model.parts.map(p=>p.vertices)")
@@ -800,6 +910,7 @@ class ReviewTests(unittest.TestCase):
                         page.wait_for_function("cadReview.getState().view && !cadReview.getState().blocked")
                         current = page.frame(name="current")
                         current.wait_for_function("typeof initialized!=='undefined' && initialized")
+                        current.get_by_role("button", name="Components", exact=True).click()
                         current.locator("#components button").first.click()
                         state = page.evaluate("cadReview.getState()")
                         pixels = raster(current)
@@ -945,6 +1056,7 @@ class ReviewTests(unittest.TestCase):
                     with self.assertRaises(Error):
                         page.evaluate("p=>cadReview.load(p)", inconsistent)
                     self.assertIn("wider", page.locator("#identity").text_content())
+                current.get_by_role("button", name="Components", exact=True).click()
                 current.locator("#components input").first.uncheck()
                 previous.wait_for_function("parts[0].visible===false")
                 current.evaluate("yaw+=.2;zoom=1.3;pan=[14,8];draw()")

@@ -115,6 +115,8 @@ class PackageTests(unittest.TestCase):
                         page.on("pageerror", lambda error: errors.append(str(error)))
                         page.goto(path.as_uri())
                         page.wait_for_function("document.getElementById('status').textContent.startsWith('1 / 1')")
+                        self.assertTrue(page.locator("#component-panel").is_hidden())
+                        page.get_by_role("button", name="Components", exact=True).click()
                         self.assertFalse(page.locator("#assumptions-section").evaluate("e=>e.open"))
                         self.assertTrue(page.locator("#assumptions").is_hidden())
                         self.assertLess(page.locator("canvas").bounding_box()["y"], 500)
@@ -344,6 +346,8 @@ class PackageTests(unittest.TestCase):
                     return colored;
                 }""")
                 self.assertGreater(pixels, 1000)
+                self.assertTrue(page.locator("#component-panel").is_hidden())
+                page.get_by_role("button", name="Components", exact=True).click()
                 page.locator("#search").fill("standoff_2")
                 self.assertEqual(page.locator("#components .part:visible").count(), 1)
                 page.locator("#components .part:visible button").click()

@@ -57,7 +57,7 @@ def viewer_data(components):
 
 THEME_CSS = r'''
 :root{color-scheme:light;--canvas-color:#f0f3f6;--text:#17212e;--muted:#526174;
---surface:#fff;--control:#fff;--control-text:#24374a;--border:#8a9bad;--divider:#d5dce3;
+--surface:#fff;--control:#fff;--control-text:#24374a;--border:#788b9f;--divider:#d5dce3;
 --hover:#e8f0f8;--selected:#e3effb;--selected-text:#174e83;--accent:#2467a4;
 --error-background:#fff0ee;--error-text:#9b2424;--error-border:#be4646;--notice:#805000;
 --measurement:#a65c00;--marker:#ffc45c;--shadow:#18283a0c}
@@ -144,7 +144,7 @@ button,input,select{font:inherit}
 button{background:var(--control);color:var(--control-text);border:1px solid var(--border);border-radius:7px;
 padding:7px 10px;min-height:36px;cursor:pointer}button:hover{background:var(--hover)}
 button:disabled{opacity:.55;cursor:not-allowed}
-button[aria-pressed=true]{background:var(--selected);border-color:var(--accent);color:var(--selected-text)}
+button[aria-pressed=true],button[aria-expanded=true]{background:var(--selected);border-color:var(--accent);color:var(--selected-text)}
 :focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 input[type=checkbox]{width:24px;height:24px;accent-color:var(--accent)}
 input[type=number],select{background:var(--control);color:var(--control-text);border:1px solid var(--border);border-radius:5px}
@@ -163,9 +163,12 @@ details[open] .collapse-label{display:inline}
 .toolbar{grid-area:controls;display:flex;flex-wrap:wrap;align-items:flex-start;gap:7px;
 padding:12px 14px;background:var(--surface);border:1px solid var(--divider);border-radius:12px;
 box-shadow:0 4px 20px var(--shadow)}
-.toolbar details[open]{flex-basis:100%}
-main{display:grid;grid-template-columns:minmax(0,1fr) 280px;
-grid-template-areas:"model components" "controls components";gap:12px;padding:0 24px 20px}
+.toolbar details[open]{flex-basis:100%;order:1}
+#toggle-components{margin-left:auto}
+main{display:grid;grid-template-columns:minmax(0,1fr);
+grid-template-areas:"model" "controls";gap:12px;padding:0 24px 20px}
+main.components-open{grid-template-columns:minmax(0,1fr) 280px;
+grid-template-areas:"model components" "controls components"}
 .viewport{grid-area:model;height:clamp(320px,calc(100dvh - 250px),900px);min-width:0;
 background:var(--canvas-color);border:1px solid var(--divider);border-radius:12px;overflow:hidden}
 canvas{width:100%;height:100%;display:block;touch-action:none}
@@ -187,7 +190,7 @@ padding:6px 2px;text-align:left;overflow-wrap:anywhere;min-width:0;flex:1}
 #error{background:var(--error-background);color:var(--error-text);border:1px solid var(--error-border);
 padding:14px 20px;margin:0 16px 12px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:850px){header{padding:16px 12px 8px}
-main{grid-template-columns:minmax(0,1fr);grid-template-areas:"model" "controls" "components";
+main,main.components-open{grid-template-columns:minmax(0,1fr);grid-template-areas:"model" "controls" "components";
 padding:0 10px 12px}
 .viewport,.embedded .viewport{height:clamp(300px,55dvh,600px)}
 aside,.embedded aside{height:320px;max-height:none}.toolbar{padding:10px}}
@@ -224,12 +227,14 @@ On the model, arrow keys orbit, Shift + arrows pan, + / - zoom, and Home fits.</
 <button data-camera="pan-up">Pan up</button><button data-camera="pan-down">Pan down</button>
 <button data-camera="in">Zoom in</button><button data-camera="out">Zoom out</button>
 </div></details>
+<button id="toggle-components" aria-expanded="false" aria-controls="component-panel">Components</button>
 </div>
-<aside><h2>Components</h2><input id="search" type="search" placeholder="Filter filenames"
+<aside id="component-panel" aria-labelledby="components-title" hidden>
+<h2 id="components-title">Components</h2><input id="search" type="search" placeholder="Filter filenames"
 aria-label="Filter component filenames">
 <div class="actions"><button id="showAll">Show all</button><button id="hideAll">Hide all</button>
 <button id="isolate">Isolate selected</button><button id="focus">Fit selected</button></div>
-<p id="filterStatus"></p><div id="components"></div>
+<p id="filterStatus" role="status"></p><div id="components"></div>
 <p id="selected" role="status">Select a filename to highlight a component.</p>
 <p id="status" role="status"></p></aside></main>
 <script id="model" type="application/json">__MODEL__</script>
@@ -241,6 +246,14 @@ window.addEventListener("error",event=>showError(event.message));
 const model=JSON.parse(el("model").textContent);
 document.body.classList.toggle("embedded",!!model.reviewFrame);
 el("model-title").textContent=model.title||"Model viewer";
+function setComponentPanel(open){
+el("component-panel").hidden=!open;
+el("model-main").classList.toggle("components-open",open);
+el("toggle-components").setAttribute("aria-expanded",String(open));}
+el("toggle-components").onclick=()=>setComponentPanel(el("component-panel").hidden);
+el("component-panel").addEventListener("keydown",event=>{
+if(event.key!=="Escape")return;
+event.preventDefault();setComponentPanel(false);el("toggle-components").focus();});
 const parts=model.parts.map(part=>({...part,visible:true}));
 const canvas=el("view"),gl=canvas.getContext("webgl",{antialias:true});
 if(!gl){showError("WebGL is unavailable. Open this HTML in Edge or Chrome with hardware graphics enabled.");
