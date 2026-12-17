@@ -102,7 +102,9 @@ selection and visibility without resetting the camera or applying a revision.
 Each comparison view has its own disclosure. Expanded notes and inspection tools
 take normal document space rather than covering geometry. Long names and controls
 wrap, with scrolling available
-for larger component lists. This presentation is included in newly scaffolded
+for larger component lists. On wide screens the picker fills the combined model
+and control-tray height without its content enlarging those grid rows.
+This presentation is included in newly scaffolded
 projects; existing historical exports are not rewritten. Rendering, units,
 offline single-file packaging and the optional backend contract are unchanged.
 
@@ -123,6 +125,21 @@ Resizing or revealing a hidden frame does not broadcast unchanged camera state
 back over a newer interaction. The embedded renderer avoids duplicating the
 page title and caveat; standalone viewers retain both.
 
+Drag orbits, moving two fingers together or Shift/right-drag pans, and a
+two-contact pinch or the wheel zooms. Two-contact input uses the first two
+active contacts, batches their moves per animation frame, and waits for 6 CSS
+pixels of midpoint or separation movement before selecting pan or zoom.
+If only one contact has moved, recognition allows up to 60ms for the other
+contact's event before deciding, avoiding false pinches from staggered delivery.
+The selected gesture stays locked until a participating contact changes:
+lift and touch again to switch between two-finger pan and pinch. This prevents
+small finger wobble during a pan from zooming. Pinch changes zoom only;
+two-finger pan changes screen-space pan only, never orbit. Releasing or
+canceling one contact retains the others without a camera jump. Losing focus
+cancels active gestures. Zoom limits and wheel behavior are unchanged.
+The renderer's depth range includes the framing span, keeping geometry within
+the camera's declared frame visible during large positive/negative-depth motion
+without changing the camera, zoom, or projected size.
 The focusable canvas supports arrow-key orbit, Shift + arrow pan, + / - zoom
 and Home to fit visible geometry. **Move / zoom** also exposes click/tap
 alternatives to dragging and scrolling. Components have named visibility
@@ -140,7 +157,9 @@ pick B for the straight-line distance. A third successful pick starts a new pair
 Arrow keys move a crosshair and Enter (or **Pick at crosshair**) picks there.
 Escape exits picking. While picking, primary dragging does not orbit or select;
 disable picking for normal orbit, or use the existing camera controls.
-Shift/right-drag still pans. Misses leave measurements unchanged.
+Shift/right-drag still pans. A second touch converts picking into two-finger pan or pinch zoom
+without adding a measurement; a remaining touch cannot orbit or pick until
+all contacts are released. Misses leave measurements unchanged.
 **Clear measurements** clears only the picked points.
 
 These are approximate measurements of the exported float32 triangle mesh,

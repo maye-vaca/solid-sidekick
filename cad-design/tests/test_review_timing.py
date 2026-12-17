@@ -22,6 +22,12 @@ from cadkit.timing import stage
 from cadkit.validation import Context, check_exports
 
 
+def click_frame_control(locator):
+    # Let Chromium update iframe hit testing after nested document scrolling.
+    locator.hover()
+    locator.click()
+
+
 class TimingTests(unittest.TestCase):
     def test_primary_error_survives_failed_stage_evidence_without_exception_notes(self):
         class Python310Error(ValueError):
@@ -131,6 +137,164 @@ class TimingTests(unittest.TestCase):
 
 
 class ReviewTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for layout checks")
+    def test_components_panel_fills_model_and_controls_rows(self):
+        from playwright.sync_api import sync_playwright
+
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            _, _, _, _, after, _ = self.revisions(Path(directory))
+            browser = pw.chromium.launch(executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                                        args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                page = browser.new_page(viewport={"width": 1600, "height": 900})
+                for filename in ("viewer.html", "review.html"):
+                    page.goto((after / filename).as_uri())
+                    frame = page.main_frame if filename == "viewer.html" else page.frame(name="current")
+                    frame.wait_for_function("document.getElementById('status').textContent.startsWith('1 / 1')")
+                    click_frame_control(frame.get_by_role("button", name="Components", exact=True))
+                    camera = frame.evaluate("({yaw,pitch,center,span,zoom,pan})")
+                    for width in (1600, 1000, 320):
+                        page.set_viewport_size({"width": width, "height": 900})
+                        for expanded in (False, True, False):
+                            with self.subTest(view=filename, width=width, expanded=expanded):
+                                frame.evaluate("""open=>{
+                                    el("navigation-controls").open=open;
+                                    if(el("mesh-inspection"))el("mesh-inspection").open=open;
+                                }""", expanded)
+                                layout = frame.evaluate("""()=>{
+                                    const box=s=>document.querySelector(s).getBoundingClientRect();
+                                    const model=box(".viewport"),tray=box(".toolbar"),panel=box("aside");
+                                    return {wide:innerWidth>850,
+                                        top:panel.top-model.top,bottom:panel.bottom-tray.bottom,
+                                        following:panel.top>=tray.bottom,right:tray.right-model.right,
+                                        gap:tray.top-model.bottom,
+                                        fits:document.documentElement.scrollWidth<=innerWidth};
+                                }""")
+                                self.assertTrue(layout["fits"], layout)
+                                self.assertLessEqual(abs(layout["right"]), 1, layout)
+                                self.assertAlmostEqual(layout["gap"], 12, delta=1)
+                                if layout["wide"]:
+                                    self.assertLessEqual(abs(layout["top"]), 1, layout)
+                                    self.assertLessEqual(abs(layout["bottom"]), 1, layout)
+                                else:
+                                    self.assertTrue(layout["following"], layout)
+                                self.assertEqual(frame.evaluate("({yaw,pitch,center,span,zoom,pan})"), camera)
+            finally:
+                browser.close()
+
+    @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for touch checks")
+    def test_native_emulated_pinch_capture_picking_and_pending_apply(self):
+        from playwright.sync_api import sync_playwright
+
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            _, _, _, _, after, last = self.revisions(Path(directory))
+            packet = json.loads((last / "review-state.json").read_text())
+            browser = pw.chromium.launch(executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                                        args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                context = browser.new_context(offline=True, has_touch=True,
+                                              viewport={"width": 1600, "height": 1000})
+                page = context.new_page()
+                errors, remote = [], []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.on("request", lambda request: remote.append(request.url)
+                        if request.url.startswith(("http:", "https:", "ws:", "wss:")) else None)
+                page.goto((after / "review.html").as_uri())
+                page.wait_for_function("cadReview.getState().view")
+                page.locator("#show-comparison").check()
+                current, previous = page.frame(name="current"), page.frame(name="previous")
+                for frame in (current, previous):
+                    frame.wait_for_function("typeof initialized!=='undefined' && initialized")
+                page.locator("#top").click()
+                current.wait_for_function("pitch===Math.PI/2")
+                current.evaluate("select(0)")
+                page.wait_for_function("cadReview.getState().view.selected==='plate'")
+                page.evaluate("p=>cadReview.load(p)", packet)
+                initial = page.evaluate("cadReview.getState()")
+                model_state = current.evaluate("reviewState()")
+                session = context.new_cdp_session(page)
+                for picking in (False, True):
+                    with self.subTest(picking=picking):
+                        if picking:
+                            current.evaluate(
+                                "setInspectionEnabled(true);pickInspection(canvas.clientWidth/2,canvas.clientHeight/2)")
+                            self.assertEqual(current.evaluate("inspection.points.length"), 1)
+                        points = current.evaluate("inspection.points")
+                        current.locator("#view").hover(position={"x": 180, "y": 120})
+                        bounds = current.locator("#view").bounding_box()
+                        x, y = bounds["x"] + 180, bounds["y"] + 120
+                        a = {"id": 1, "x": x, "y": y}
+                        b = {"id": 2, "x": x + 80, "y": y}
+                        camera = current.evaluate("({yaw,pitch,center,span,pan,zoom})")
+
+                        def touch(kind, points):
+                            session.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+
+                        touch("touchStart", [a])
+                        touch("touchStart", [a, b])
+                        touch("touchMove", [a, dict(b, x=x + 160)])
+                        current.wait_for_function("(zoomBefore)=>zoom>zoomBefore", arg=camera["zoom"])
+                        self.assertAlmostEqual(current.evaluate("zoom"), camera["zoom"] * 2, delta=.01)
+                        self.assertTrue(current.evaluate(
+                            "pointers.size===2 && [...pointers.keys()].every(id=>canvas.hasPointerCapture(id))"))
+                        self.assertEqual(current.evaluate("({yaw,pitch,center,span,pan})"),
+                                         {k: v for k, v in camera.items() if k != "zoom"})
+                        self.assertEqual(current.evaluate("inspection.points"), points)
+                        previous.wait_for_function("(zoom)=>Math.abs(window.reviewState().camera.zoom-zoom)<.01",
+                                                   arg=camera["zoom"] * 2)
+                        page.wait_for_function("cadReview.getState().interacting.includes('current')")
+                        self.assertEqual(page.evaluate("cadReview.apply().status"), "interaction_active")
+                        touch("touchEnd", [a])
+                        current.wait_for_function("pointers.size===1")
+                        self.assertEqual(page.evaluate("cadReview.apply().status"), "interaction_active")
+                        if picking:
+                            touch("touchMove", [dict(a, x=x + 10)])
+                            self.assertEqual(current.evaluate("yaw"), camera["yaw"])
+                        touch("touchCancel" if picking else "touchEnd", [])
+                        page.wait_for_function("cadReview.getState().interacting.length===0")
+                        self.assertEqual(current.evaluate("inspection.points"), points)
+                        state = page.evaluate("cadReview.getState()")
+                        self.assertEqual(state["revision"], initial["revision"])
+                        self.assertEqual(state["pending"], initial["pending"])
+                        self.assertEqual(state["view"]["visibility"], model_state["visibility"])
+                        self.assertEqual(state["view"]["selected"], model_state["selected"])
+                        pan_camera = current.evaluate("({yaw,pitch,center,span,pan:[...pan],zoom})")
+                        touch("touchStart", [a])
+                        touch("touchStart", [a, b])
+                        moved_a, moved_b = dict(a, x=x + 30, y=y + 20), dict(b, x=x + 110, y=y + 20)
+                        touch("touchMove", [moved_a, moved_b])
+                        current.wait_for_function(
+                            "(before)=>Math.abs(pan[0]-before[0]-30)<.1 && Math.abs(pan[1]-before[1]-20)<.1",
+                            arg=pan_camera["pan"])
+                        self.assertEqual(current.evaluate("({yaw,pitch,center,span,zoom})"),
+                                         {k: v for k, v in pan_camera.items() if k != "pan"})
+                        self.assertEqual(current.evaluate("inspection.points"), points)
+                        previous.wait_for_function(
+                            "(expected)=>Math.abs(pan[0]-expected[0])<.1 && Math.abs(pan[1]-expected[1])<.1",
+                            arg=[pan_camera["pan"][0] + 30, pan_camera["pan"][1] + 20])
+                        page.wait_for_function("cadReview.getState().interacting.includes('current')")
+                        self.assertEqual(page.evaluate("cadReview.apply().status"), "interaction_active")
+                        touch("touchEnd", [moved_a])
+                        current.wait_for_function("pointers.size===1")
+                        self.assertEqual(page.evaluate("cadReview.apply().status"), "interaction_active")
+                        touch("touchEnd", [])
+                        page.wait_for_function("cadReview.getState().interacting.length===0")
+                        self.assertEqual(current.evaluate("inspection.points"), points)
+                touch("touchStart", [a])
+                current.wait_for_function("!!inspection.gesture")
+                current.evaluate('window.dispatchEvent(new Event("blur"))')
+                page.wait_for_function("cadReview.getState().interacting.length===0")
+                self.assertFalse(current.evaluate("!!inspection.gesture || pointers.size>0"))
+                touch("touchEnd", [])
+                self.assertEqual(current.evaluate("inspection.points"), points)
+                session.detach()
+                self.assertEqual(page.evaluate("cadReview.apply().status"), "applied")
+                page.wait_for_function("cadReview.getState().revision.id==='widest'")
+                self.assertFalse(errors, errors)
+                self.assertFalse(remote, remote)
+            finally:
+                browser.close()
+
     @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for accessibility checks")
     def test_input_boundary_contrast_and_live_filter_results(self):
         from playwright.sync_api import sync_playwright
@@ -159,7 +323,7 @@ class ReviewTests(unittest.TestCase):
                         page.wait_for_function("document.getElementById('status').textContent.startsWith('1 / 1')")
                         frames = [page.main_frame]
                     for frame in frames:
-                        frame.get_by_role("button", name="Components", exact=True).click()
+                        click_frame_control(frame.get_by_role("button", name="Components", exact=True))
                         if frame.locator("#mesh-inspection").count():
                             frame.locator("#mesh-inspection > summary").click()
                             frame.locator("#mesh-section > summary").click()
@@ -247,7 +411,7 @@ class ReviewTests(unittest.TestCase):
                 previous.wait_for_function("typeof initialized!=='undefined' && initialized && viewerTheme.current==='dark'")
                 self.assertTrue(current.locator(".theme-control").is_hidden())
                 page.locator("#top").click()
-                current.get_by_role("button", name="Components", exact=True).click()
+                click_frame_control(current.get_by_role("button", name="Components", exact=True))
                 current.locator("#components button").first.click()
                 current.locator("#mesh-inspection > summary").click()
                 current.locator("#mesh-inspection-toggle").click()
@@ -269,7 +433,7 @@ class ReviewTests(unittest.TestCase):
                 staged = page.evaluate("cadReview.getState()")
                 packet = page.locator("#review-data").text_content()
                 theme = page.get_by_label("Theme", exact=True)
-                current.get_by_role("button", name="Components", exact=True).click()
+                click_frame_control(current.get_by_role("button", name="Components", exact=True))
                 self.assertTrue(current.locator("#component-panel").is_hidden())
                 for value in ("light", "dark"):
                     theme.select_option(value)
@@ -281,7 +445,7 @@ class ReviewTests(unittest.TestCase):
                     self.assertEqual(current.evaluate("meshSection.segments"), section)
                     self.assertTrue(current.evaluate("inspection.enabled && meshSection.enabled"))
                     self.assertTrue(current.locator("#component-panel").is_hidden())
-                    current.get_by_role("button", name="Components", exact=True).click()
+                    click_frame_control(current.get_by_role("button", name="Components", exact=True))
                     self.assertTrue(current.locator("#component-panel").is_visible())
                     self.assertEqual(page.evaluate("cadReview.getState()"), staged)
                     self.assertGreater(current.evaluate(
@@ -513,11 +677,11 @@ class ReviewTests(unittest.TestCase):
                 self.assertFalse(current.locator("#assumptions-section").evaluate("e=>e.open"))
                 page.evaluate("p=>cadReview.load(p)", packet)
                 state = page.evaluate("cadReview.getState()")
-                current.locator("#assumptions-section > summary").click()
+                click_frame_control(current.locator("#assumptions-section > summary"))
                 current.wait_for_function("document.getElementById('assumptions-section').open")
                 self.assertEqual(current.locator("#assumptions").inner_text(), first.assumptions[0].strip())
                 self.assertEqual(page.evaluate("cadReview.getState()"), state)
-                current.locator("#assumptions-section > summary").click()
+                click_frame_control(current.locator("#assumptions-section > summary"))
                 current.wait_for_function("!document.getElementById('assumptions-section').open")
                 page.locator("#apply").click()
                 current.wait_for_function("typeof initialized!=='undefined' && initialized && model.assumptions[0].startsWith('Current')")
@@ -525,7 +689,7 @@ class ReviewTests(unittest.TestCase):
                 self.assertEqual(page.evaluate("cadReview.getState().revision.id"), "next")
                 self.assertIsNone(page.evaluate("cadReview.getState().pending"))
                 self.assertEqual(page.evaluate("cadReview.getState().view"), state["view"])
-                current.locator("#assumptions-section > summary").click()
+                click_frame_control(current.locator("#assumptions-section > summary"))
                 current.wait_for_function("document.getElementById('assumptions-section').open")
                 self.assertEqual(current.locator("#assumptions").inner_text(), second.assumptions[0].strip())
             finally:
@@ -1056,18 +1220,19 @@ class ReviewTests(unittest.TestCase):
                     with self.assertRaises(Error):
                         page.evaluate("p=>cadReview.load(p)", inconsistent)
                     self.assertIn("wider", page.locator("#identity").text_content())
-                current.get_by_role("button", name="Components", exact=True).click()
+                click_frame_control(current.get_by_role("button", name="Components", exact=True))
+                current.locator("#components input").first.hover()
                 current.locator("#components input").first.uncheck()
                 previous.wait_for_function("parts[0].visible===false")
                 current.evaluate("yaw+=.2;zoom=1.3;pan=[14,8];draw()")
                 page.wait_for_function("cadReview.getState().view.camera.zoom===1.3")
                 before = page.evaluate("cadReview.getState().view")
-                current.evaluate("drag={x:0,y:0,pan:false};draw()")
+                current.evaluate("pointers.set(1,{x:0,y:0,pan:false,orbit:true});draw()")
                 page.wait_for_function("cadReview.getState().interacting.length>0")
                 self.assertEqual(page.evaluate("p=>cadReview.load(p)", packet)["status"], "pending")
                 self.assertEqual(page.evaluate("cadReview.apply()")["status"], "interaction_active")
                 self.assertIn("wider", page.locator("#identity").inner_text())
-                current.evaluate("drag=null;draw()")
+                current.evaluate("pointers.clear();draw()")
                 page.wait_for_function("cadReview.getState().interacting.length===0")
                 self.assertEqual(page.evaluate("cadReview.apply()")["status"], "applied")
                 current.wait_for_function("typeof initialized!=='undefined' && initialized && model.reviewIdentity===JSON.parse(document.getElementById('model').textContent).reviewIdentity")
