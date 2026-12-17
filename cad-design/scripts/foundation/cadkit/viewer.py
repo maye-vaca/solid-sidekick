@@ -323,7 +323,7 @@ gl.uniform3fv(uniforms.center,center);
 gl.uniform4f(uniforms.rotation,Math.cos(yaw),Math.sin(yaw),Math.cos(pitch),Math.sin(pitch));
 gl.uniform2f(uniforms.scale,2*scale/width,2*scale/height);
 gl.uniform2f(uniforms.pan,2*pan[0]/width,-2*pan[1]/height);
-gl.uniform1f(uniforms.depthRange,4+Math.hypot(...center));
+gl.uniform1f(uniforms.depthRange,4+Math.hypot(...center)+span);
 for(let index=0;index<parts.length;index++){
 const part=parts[index];if(!part.visible)continue;
 gl.bindBuffer(gl.ARRAY_BUFFER,part.buffer);

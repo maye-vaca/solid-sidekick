@@ -137,6 +137,9 @@ small finger wobble during a pan from zooming. Pinch changes zoom only;
 two-finger pan changes screen-space pan only, never orbit. Releasing or
 canceling one contact retains the others without a camera jump. Losing focus
 cancels active gestures. Zoom limits and wheel behavior are unchanged.
+The renderer's depth range includes the framing span, keeping geometry within
+the camera's declared frame visible during large positive/negative-depth motion
+without changing the camera, zoom, or projected size.
 The focusable canvas supports arrow-key orbit, Shift + arrow pan, + / - zoom
 and Home to fit visible geometry. **Move / zoom** also exposes click/tap
 alternatives to dragging and scrolling. Components have named visibility

@@ -9,7 +9,7 @@ import unittest
 
 from test_revision import ROOT
 import new_project
-from cadkit.construction import check_steps, generate, validate_plan, verify
+from cadkit.construction import check_steps, generate, storyboard, validate_plan, verify
 from cadkit.geometry import box, cylinder
 
 
@@ -19,6 +19,50 @@ def step(name, moving, start=(0, 0, 0), end=(0, 0, 0)):
 
 
 class ConstructionTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for motion depth checks")
+    def test_storyboard_large_positive_and_negative_depth_stays_visible(self):
+        import math
+        import trimesh
+        from playwright.sync_api import sync_playwright
+        from cadkit.scene import scene_data
+        from cadkit.validation import rendered_pixels
+
+        scene = scene_data([("block", trimesh.creation.box(extents=(100, 100, 100)))],
+                           title="Synthetic motion depth", coordinate_system="+Z up; mm")
+        plan = dict(title="Synthetic motion depth", revision={"id": "depth-fixture"},
+                    steps=[step("cross-depth", ["block"], (0, 0, 1000), (0, 0, -1000)),
+                           step("return", ["block"], (0, 0, -1000))])
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            path = Path(directory) / "motion.html"
+            path.write_text(storyboard(scene, plan), encoding="utf-8")
+            browser = pw.chromium.launch(
+                executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                page = browser.new_page(viewport={"width": 1400, "height": 1000}, offline=True)
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                # Sample the existing animation deterministically, without an unmerged seek API.
+                page.add_init_script("window.requestAnimationFrame=()=>0")
+                page.goto(path.as_uri())
+                page.wait_for_function("typeof cadConstructionPresentation!=='undefined'")
+                frame = page.evaluate("({center:[...center],span})")
+                self.assertGreater(frame["span"], 20)
+                self.assertEqual(frame["center"], [0, 0, 0])
+                for yaw, pitch in ((math.pi, math.pi / 2), (math.pi, -math.pi / 2),
+                                   (math.pi - .5, .85)):
+                    for seconds in (0, 1, 2, 3, 4, 6, 8):
+                        with self.subTest(yaw=yaw, pitch=pitch, seconds=seconds):
+                            page.evaluate("""({yawValue,pitchValue,seconds})=>{
+                                yaw=yawValue;pitch=pitchValue;started=0;animate(seconds*1000);
+                            }""", dict(yawValue=yaw, pitchValue=pitch, seconds=seconds))
+                            self.assertGreater(rendered_pixels(page), 50)
+                            self.assertEqual(page.evaluate("({center:[...center],span})"), frame)
+                            self.assertEqual(page.evaluate("gl.getError()"), 0)
+                self.assertFalse(errors, errors)
+            finally:
+                browser.close()
+
     def test_long_spindle_requires_loose_bridge_before_mounting(self):
         solids = {"base": box(20, 20, 2),
                   "bridge": (box(10, 10, 2)-cylinder(1.5, 4).translate((5, 5, -1))).translate((0, 0, 20)),
