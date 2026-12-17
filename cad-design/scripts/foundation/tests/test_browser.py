@@ -13,6 +13,137 @@ from cadkit.validation import check_browser, rendered_pixels
 
 @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER and install playwright for browser checks")
 class BrowserTests(unittest.TestCase):
+    def test_pointer_contacts_pinch_cleanup_and_existing_navigation(self):
+        from playwright.sync_api import sync_playwright
+
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            path = build().export(directory) / "viewer.html"
+            browser = pw.chromium.launch(
+                executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                page = browser.new_page()
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.goto(path.as_uri())
+                page.wait_for_function("document.getElementById('status').textContent.startsWith('6 / 6')")
+                # Synthetic contacts cannot obtain native capture; exercise the real handlers.
+                page.evaluate("""()=>{
+                    canvas.setPointerCapture=()=>{};
+                    window.pointer=(type,id,x=0,y=0,extra={})=>canvas.dispatchEvent(new PointerEvent(
+                        type,{pointerId:id,clientX:x,clientY:y,button:0,pointerType:"touch",...extra}));
+                    window.camera=()=>({yaw,pitch,center,span,pan:[...pan]});
+                }""")
+                camera = page.evaluate("camera()")
+                page.evaluate("""()=>{
+                    pointer("pointerdown",1,100,100);pointer("pointerdown",2,200,100);
+                    pointer("pointermove",2,300,100);
+                }""")
+                page.wait_for_function("zoom===2")
+                self.assertEqual(page.evaluate("zoom"), 2)
+                self.assertEqual(page.evaluate("camera()"), camera)
+                page.evaluate('pointer("pointermove",99,600,500);pointer("pointercancel",99)')
+                self.assertEqual(page.evaluate("pointers.size"), 2)
+                self.assertEqual(page.evaluate("camera()"), camera)
+                for ending in ("pointerup", "pointercancel", "lostpointercapture"):
+                    with self.subTest(ending=ending):
+                        page.evaluate("""()=>{
+                            pointers.clear();zoom=1;
+                            pointer("pointerdown",1,100,100);pointer("pointerdown",2,200,100);
+                            pointer("pointermove",2,300,100);
+                        }""")
+                        page.wait_for_function("zoom===2")
+                        before = page.evaluate("yaw")
+                        page.evaluate("(ending)=>{pointer(ending,2);pointer('pointermove',1,110,100)}", ending)
+                        self.assertAlmostEqual(page.evaluate("yaw"), before + .08)
+                        self.assertEqual(page.evaluate("zoom"), 2)
+                        page.evaluate('pointer("pointerup",1)')
+                        self.assertEqual(page.evaluate("pointers.size"), 0)
+                page.evaluate("""()=>{
+                    zoom=1;pointer("pointerdown",1,100,100);pointer("pointerdown",2,100,100);
+                    pointer("pointermove",2,200,100);pointer("pointerdown",3,300,100);
+                    pointer("pointermove",3,700,400);
+                }""")
+                page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+                self.assertEqual(page.evaluate("zoom"), 1)
+                page.evaluate('pointer("pointermove",2,10000000,100)')
+                page.wait_for_function("zoom===500")
+                self.assertEqual(page.evaluate("zoom"), 500)
+                page.evaluate('pointer("pointermove",2,100.001,100)')
+                page.wait_for_function("zoom===.02")
+                self.assertEqual(page.evaluate("zoom"), .02)
+                page.evaluate('pointer("pointercancel",1);pointer("pointercancel",2);pointer("pointercancel",3)')
+                page.evaluate('pointer("pointerdown",1,100,100,{button:2});pointer("pointermove",1,120,130)')
+                self.assertEqual(page.evaluate("pan"), [20, 30])
+                page.evaluate('window.dispatchEvent(new Event("blur"))')
+                self.assertEqual(page.evaluate("pointers.size"), 0)
+                camera = page.evaluate("camera()")
+                page.evaluate('pointer("pointermove",1,500,500)')
+                self.assertEqual(page.evaluate("camera()"), camera)
+                self.assertFalse(errors, errors)
+            finally:
+                browser.close()
+
+    def test_two_finger_pan_rejects_zoom_wobble_and_rebases_contact_changes(self):
+        from playwright.sync_api import sync_playwright
+
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            path = build().export(directory) / "viewer.html"
+            browser = pw.chromium.launch(
+                executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                page = browser.new_page()
+                page.goto(path.as_uri())
+                page.wait_for_function("typeof pointers!=='undefined'")
+                page.evaluate("""()=>{
+                    canvas.setPointerCapture=()=>{};
+                    window.pointer=(type,id,x=0,y=0)=>canvas.dispatchEvent(new PointerEvent(type,
+                        {pointerId:id,clientX:x,clientY:y,button:0,pointerType:"touch"}));
+                    window.settle=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                }""")
+                camera = page.evaluate("({yaw,pitch,center,span,zoom})")
+                page.evaluate("""()=>{
+                    pointer("pointerdown",1,100,100);pointer("pointerdown",2,200,100);
+                    pointer("pointermove",1,102,101);pointer("pointermove",2,202,101);
+                    return settle();
+                }""")
+                self.assertEqual(page.evaluate("pan"), [0, 0])
+                page.evaluate("""()=>{
+                    pointer("pointermove",1,130,120);
+                    return new Promise(resolve=>requestAnimationFrame(()=>{
+                        pointer("pointermove",2,230,120);resolve();
+                    }));
+                }""")
+                page.evaluate("""()=>{
+                    return settle();
+                }""")
+                self.assertEqual(page.evaluate("pan"), [30, 20])
+                page.evaluate("""()=>{
+                    pointer("pointermove",1,140,130);pointer("pointermove",2,242,131);
+                    pointer("pointerdown",3,400,400);pointer("pointermove",3,900,900);
+                    return settle();
+                }""")
+                self.assertEqual(page.evaluate("pan"), [41, 30.5])
+                self.assertEqual(page.evaluate("({yaw,pitch,center,span,zoom})"), camera)
+                page.evaluate('pointer("pointerup",2,242,131)')
+                before = page.evaluate("({pan:[...pan],zoom})")
+                page.evaluate('pointer("pointermove",3,900,900);settle()')
+                self.assertEqual(page.evaluate("({pan:[...pan],zoom})"), before)
+                page.evaluate("""()=>{
+                    pointer("pointermove",1,150,140);pointer("pointermove",3,910,910);
+                    return settle();
+                }""")
+                self.assertEqual(page.evaluate("pan"), [51, 40.5])
+                page.evaluate("""()=>{
+                    pointer("pointermove",1,200,200);
+                    window.dispatchEvent(new Event("blur"));return settle();
+                }""")
+                self.assertEqual(page.evaluate("pan"), [51, 40.5])
+                self.assertEqual(page.evaluate("pointers.size"), 0)
+            finally:
+                browser.close()
+
     def test_components_disclosure_preserves_state_and_keyboard_access(self):
         from playwright.sync_api import sync_playwright
 

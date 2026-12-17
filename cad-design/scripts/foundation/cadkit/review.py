@@ -36,7 +36,8 @@ inspectionTools.id="mesh-inspection";
 inspectionTools.innerHTML=`<summary>Inspect mesh (approximate)</summary>
 <p id="mesh-inspection-help">Enable picking, then click/tap a visible mesh surface.
 Arrow keys move the crosshair; Enter picks; Escape exits picking.
-Turn picking off to orbit by dragging. Shift/right-drag still pans.</p>
+Turn picking off to orbit by dragging. Shift/right-drag or moving two fingers together pans;
+pinch zooms without picking. Lift and touch again to switch between two-finger pan and pinch.</p>
 <div class="actions"><button id="mesh-inspection-toggle" aria-pressed="false">Enable mesh picking</button>
 <button id="mesh-inspection-pick" disabled>Pick at crosshair</button>
 <button id="mesh-inspection-clear">Clear measurements</button></div>
@@ -243,10 +244,15 @@ function pickInspection(x,y){
  "Approximate mesh distance A to B: "+distance.toPrecision(7)+" mm. Next pick starts a new pair.";
  draw();
 }
-function setInspectionEnabled(enabled){
- inspection.enabled=enabled;
+function cancelInspectionGesture(){
  const gesture=inspection.gesture;inspection.gesture=null;
  if(gesture&&canvas.hasPointerCapture(gesture.id))canvas.releasePointerCapture(gesture.id);
+}
+function setInspectionEnabled(enabled){
+ inspection.enabled=enabled;cancelInspectionGesture();
+ for(const [id,pointer] of pointers)if(!pointer.orbit){
+ pointers.delete(id);if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
+ }
  el("mesh-inspection-toggle").setAttribute("aria-pressed",String(enabled));
  el("mesh-inspection-toggle").textContent=enabled?"Disable mesh picking":"Enable mesh picking";
  el("mesh-inspection-pick").disabled=!enabled;
@@ -262,19 +268,35 @@ el("mesh-inspection-clear").onclick=()=>{
 };
 canvas.addEventListener("pointerdown",event=>{
  if(!inspection.enabled)return;
- if(inspection.gesture){event.preventDefault();event.stopImmediatePropagation();return;}
+ if(inspection.gesture){
+ const gesture=inspection.gesture;gesture.moved=true;
+ if(event.pointerType==="touch"&&gesture.type==="touch"){
+ // Promote the captured pick contact into a pinch, never a pick or one-finger orbit.
+ inspection.gesture=null;
+ pointers.set(gesture.id,{x:gesture.lastX,y:gesture.lastY,pan:false,orbit:false});
+ startPointer(event,false);announce();
+ }
+ event.preventDefault();event.stopImmediatePropagation();return;
+ }
+ if(pointers.size){
+ if(event.pointerType==="touch"&&[...pointers.values()].some(p=>!p.orbit)){
+ startPointer(event,false);announce();
+ }
+ event.preventDefault();event.stopImmediatePropagation();return;
+ }
  if(event.button!==0||event.shiftKey)return;
- if(drag){event.preventDefault();event.stopImmediatePropagation();return;}
  event.preventDefault();event.stopImmediatePropagation();canvas.focus({preventScroll:true});
  const rect=canvas.getBoundingClientRect();
  inspectionCursor(event.clientX-rect.left,event.clientY-rect.top);
- inspection.gesture={id:event.pointerId,x:event.clientX,y:event.clientY,moved:false};
+ inspection.gesture={id:event.pointerId,type:event.pointerType,x:event.clientX,y:event.clientY,
+ lastX:event.clientX,lastY:event.clientY,moved:false};
  canvas.setPointerCapture(event.pointerId);draw();
 },true);
 canvas.addEventListener("pointermove",event=>{
  const gesture=inspection.gesture;if(!gesture||gesture.id!==event.pointerId)return;
  event.preventDefault();event.stopImmediatePropagation();
  if(Math.hypot(event.clientX-gesture.x,event.clientY-gesture.y)>4)gesture.moved=true;
+ gesture.lastX=event.clientX;gesture.lastY=event.clientY;
  const rect=canvas.getBoundingClientRect();
  inspectionCursor(event.clientX-rect.left,event.clientY-rect.top);draw();
 },true);
@@ -286,6 +308,7 @@ for(const name of ["pointerup","pointercancel","lostpointercapture"])
  if(canvas.hasPointerCapture(event.pointerId))canvas.releasePointerCapture(event.pointerId);
  announce();
  },true);
+window.addEventListener("blur",()=>{cancelInspectionGesture();draw();});
 canvas.addEventListener("keydown",event=>{
  if(!inspection.enabled)return;
  const direction={ArrowLeft:[-10,0],ArrowRight:[10,0],ArrowUp:[0,-10],ArrowDown:[0,10]}[event.key];
@@ -301,7 +324,7 @@ function reviewState(){const f=model.reviewFrame;return {
  camera:{yaw,pitch,center_mm:center.map((v,i)=>v*f.scale_mm+f.origin_mm[i]),
  span_mm:span*f.scale_mm,zoom,pan:[...pan]},
  visibility:Object.fromEntries(parts.map(p=>[p.name,p.visible])),
- selected:selected<0?null:parts[selected].name,interacting:!!drag||!!inspection.gesture};}
+ selected:selected<0?null:parts[selected].name,interacting:pointers.size>0||!!inspection.gesture};}
 function drawMeshHighlight(){
  if(!meshHighlight||!canvas.clientWidth||!canvas.clientHeight)return;
  gl.depthFunc(gl.LEQUAL);

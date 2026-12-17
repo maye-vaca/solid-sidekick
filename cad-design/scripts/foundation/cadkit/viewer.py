@@ -211,14 +211,17 @@ aside,.embedded aside{height:320px;max-height:none}.toolbar{padding:10px}}
 <main id="model-main" tabindex="-1"><div class="viewport"><canvas id="view" tabindex="0" role="img"
 aria-label="Interactive 3D model" aria-describedby="canvas-help">3D model preview.
 Component names, dimensions and materials are available in the Components panel.</canvas></div>
-<p id="canvas-help" class="sr-only">Arrow keys orbit. Shift and arrows pan. Plus and minus zoom.
+<p id="canvas-help" class="sr-only">Drag to orbit. Move two fingers together or Shift/right-drag to pan.
+Pinch or scroll to zoom. Lift and touch again to switch between two-finger pan and pinch.
+Arrow keys orbit. Shift and arrows pan. Plus and minus zoom.
 Home fits visible components. Equivalent buttons are under Move / zoom.</p>
 <div class="toolbar" role="group" aria-label="Model view controls">
 <button id="iso">Assembly / isometric</button><button id="top">Top</button>
 <button id="front">Front</button><button id="side">Side</button>
 <button id="under">Underside</button><button id="fit">Fit visible</button>
 <details id="navigation-controls"><summary>Move / zoom</summary>
-<p id="view-help">Drag to orbit, Shift-drag to pan, or use these buttons.
+<p id="view-help">Drag to orbit, move two fingers together or Shift/right-drag to pan,
+pinch or scroll to zoom, or use these buttons. Lift and touch again to switch between two-finger pan and pinch.
 On the model, arrow keys orbit, Shift + arrows pan, + / - zoom, and Home fits.</p>
 <div class="actions" role="group" aria-label="Move and zoom model">
 <button data-camera="left">Orbit left</button><button data-camera="right">Orbit right</button>
@@ -294,7 +297,8 @@ if(gl.getError()!==gl.NO_ERROR)throw Error("Could not upload mesh: "+part.name);
 const attributes=[["position",0],["normal",12]].map(([name,offset])=>({
 location:gl.getAttribLocation(program,name),offset}));
 for(const attribute of attributes)gl.enableVertexAttribArray(attribute.location);
-let yaw=Math.PI-.5,pitch=.85,center=[0,0,0],span=1,zoom=1,pan=[0,0],selected=-1,drag=null;
+let yaw=Math.PI-.5,pitch=.85,center=[0,0,0],span=1,zoom=1,pan=[0,0],selected=-1;
+const pointers=new Map();
 function boundsFor(indices){const low=[Infinity,Infinity,Infinity],high=[-Infinity,-Infinity,-Infinity];
 for(const index of indices)for(let axis=0;axis<3;axis++){
 low[axis]=Math.min(low[axis],parts[index].bounds[0][axis]);
@@ -369,18 +373,65 @@ for(const part of parts){const match=part.name.toLocaleLowerCase().includes(quer
 part.row.hidden=!match;if(match)count++;}
 el("filterStatus").textContent=count+" filenames listed. Filtering does not hide geometry.";};
 canvas.oncontextmenu=event=>event.preventDefault();
-canvas.onpointerdown=event=>{
+let twoPointer=null,gestureFrame=null;
+function pairState(){
+const pair=[...pointers.entries()].slice(0,2);if(pair.length<2)return null;
+const [[a,p],[b,q]]=pair;
+return {ids:[a,b],contacts:[p,q],x:(p.x+q.x)/2,y:(p.y+q.y)/2,distance:Math.hypot(q.x-p.x,q.y-p.y)};}
+function resetTwoPointer(){
+const pair=pairState();
+if(!pair){twoPointer=null;return;}
+if(!twoPointer||pair.ids.some((id,i)=>id!==twoPointer.ids[i]))
+twoPointer={...pair,pan:[...pan],zoom,mode:null};}
+function applyTwoPointer(force=false){
+if(gestureFrame!==null){cancelAnimationFrame(gestureFrame);gestureFrame=null;}
+resetTwoPointer();if(!twoPointer)return;
+const current=pairState(),start=twoPointer;
+if(start.distance===0||current.distance===0){
+twoPointer={...current,pan:[...pan],zoom,mode:null};return;}
+const dx=current.x-start.x,dy=current.y-start.y;
+// Classify a batched contact pair, then lock intent so pan wobble cannot zoom.
+if(!start.mode){
+if(Math.abs(current.distance-start.distance)<6&&Math.hypot(dx,dy)<6)return;
+// Browsers can deliver the two moving contacts in different animation frames.
+const bothMoved=current.contacts.every((p,i)=>Math.hypot(
+p.x-start.contacts[i].x,p.y-start.contacts[i].y)>=6);
+if(!bothMoved&&!force){
+start.waitingSince??=performance.now();
+if(performance.now()-start.waitingSince<60){
+gestureFrame=requestAnimationFrame(()=>applyTwoPointer());return;}
+}
+if(Math.abs(current.distance-start.distance)>=6)start.mode="zoom";
+else if(Math.hypot(dx,dy)>=6)start.mode="pan";
+}
+if(start.mode==="pan")pan=[start.pan[0]+dx,start.pan[1]+dy];
+else if(start.mode==="zoom")zoom=Math.max(.02,Math.min(500,start.zoom*current.distance/start.distance));
+draw();}
+function startPointer(event,orbit=true){
 if(event.button!==0&&event.button!==2)return;event.preventDefault();
 canvas.focus({preventScroll:true});
-drag={x:event.clientX,y:event.clientY,pan:event.shiftKey||event.button===2};
-canvas.setPointerCapture(event.pointerId);};
+pointers.set(event.pointerId,{x:event.clientX,y:event.clientY,pan:event.shiftKey||event.button===2,orbit});
+resetTwoPointer();
+canvas.setPointerCapture(event.pointerId);}
+canvas.onpointerdown=event=>startPointer(event);
 canvas.onpointermove=event=>{
-if(!drag)return;const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
-if(drag.pan){pan[0]+=dx;pan[1]+=dy;}else{yaw+=dx*.008;
+const drag=pointers.get(event.pointerId);if(!drag)return;event.preventDefault();
+const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+pointers.set(event.pointerId,{...drag,x:event.clientX,y:event.clientY});
+if(pointers.size>=2){
+if([...pointers.keys()].slice(0,2).includes(event.pointerId)&&gestureFrame===null)
+gestureFrame=requestAnimationFrame(()=>applyTwoPointer());
+return;
+}else if(drag.pan){pan[0]+=dx;pan[1]+=dy;}else if(drag.orbit){yaw+=dx*.008;
 pitch=Math.max(-Math.PI/2,Math.min(Math.PI/2,pitch+dy*.008));}
-drag.x=event.clientX;drag.y=event.clientY;draw();};
+draw();};
 for(const event of ["pointerup","pointercancel","lostpointercapture"])
-canvas.addEventListener(event,()=>{drag=null;});
+canvas.addEventListener(event,e=>{
+if(!pointers.has(e.pointerId))return;applyTwoPointer(true);
+pointers.delete(e.pointerId);resetTwoPointer();draw();});
+window.addEventListener("blur",()=>{
+if(gestureFrame!==null)cancelAnimationFrame(gestureFrame);
+gestureFrame=null;twoPointer=null;pointers.clear();draw();});
 canvas.addEventListener("wheel",event=>{event.preventDefault();
 zoom=Math.max(.02,Math.min(500,zoom*Math.exp(-event.deltaY*.001)));draw();},{passive:false});
 function moveCamera(action){
