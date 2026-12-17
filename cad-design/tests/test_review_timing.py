@@ -137,6 +137,51 @@ class TimingTests(unittest.TestCase):
 
 
 class ReviewTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for layout checks")
+    def test_components_panel_fills_model_and_controls_rows(self):
+        from playwright.sync_api import sync_playwright
+
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            _, _, _, _, after, _ = self.revisions(Path(directory))
+            browser = pw.chromium.launch(executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                                        args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                page = browser.new_page(viewport={"width": 1600, "height": 900})
+                for filename in ("viewer.html", "review.html"):
+                    page.goto((after / filename).as_uri())
+                    frame = page.main_frame if filename == "viewer.html" else page.frame(name="current")
+                    frame.wait_for_function("document.getElementById('status').textContent.startsWith('1 / 1')")
+                    click_frame_control(frame.get_by_role("button", name="Components", exact=True))
+                    camera = frame.evaluate("({yaw,pitch,center,span,zoom,pan})")
+                    for width in (1600, 1000, 320):
+                        page.set_viewport_size({"width": width, "height": 900})
+                        for expanded in (False, True, False):
+                            with self.subTest(view=filename, width=width, expanded=expanded):
+                                frame.evaluate("""open=>{
+                                    el("navigation-controls").open=open;
+                                    if(el("mesh-inspection"))el("mesh-inspection").open=open;
+                                }""", expanded)
+                                layout = frame.evaluate("""()=>{
+                                    const box=s=>document.querySelector(s).getBoundingClientRect();
+                                    const model=box(".viewport"),tray=box(".toolbar"),panel=box("aside");
+                                    return {wide:innerWidth>850,
+                                        top:panel.top-model.top,bottom:panel.bottom-tray.bottom,
+                                        following:panel.top>=tray.bottom,right:tray.right-model.right,
+                                        gap:tray.top-model.bottom,
+                                        fits:document.documentElement.scrollWidth<=innerWidth};
+                                }""")
+                                self.assertTrue(layout["fits"], layout)
+                                self.assertLessEqual(abs(layout["right"]), 1, layout)
+                                self.assertAlmostEqual(layout["gap"], 12, delta=1)
+                                if layout["wide"]:
+                                    self.assertLessEqual(abs(layout["top"]), 1, layout)
+                                    self.assertLessEqual(abs(layout["bottom"]), 1, layout)
+                                else:
+                                    self.assertTrue(layout["following"], layout)
+                                self.assertEqual(frame.evaluate("({yaw,pitch,center,span,zoom,pan})"), camera)
+            finally:
+                browser.close()
+
     @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for touch checks")
     def test_native_emulated_pinch_capture_picking_and_pending_apply(self):
         from playwright.sync_api import sync_playwright

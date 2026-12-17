@@ -102,7 +102,9 @@ selection and visibility without resetting the camera or applying a revision.
 Each comparison view has its own disclosure. Expanded notes and inspection tools
 take normal document space rather than covering geometry. Long names and controls
 wrap, with scrolling available
-for larger component lists. This presentation is included in newly scaffolded
+for larger component lists. On wide screens the picker fills the combined model
+and control-tray height without its content enlarging those grid rows.
+This presentation is included in newly scaffolded
 projects; existing historical exports are not rewritten. Rendering, units,
 offline single-file packaging and the optional backend contract are unchanged.
 

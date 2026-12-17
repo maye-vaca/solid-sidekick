@@ -174,8 +174,9 @@ background:var(--canvas-color);border:1px solid var(--divider);border-radius:12p
 canvas{width:100%;height:100%;display:block;touch-action:none}
 .viewport:focus-within{outline:3px solid var(--accent);outline-offset:3px}
 .embedded .viewport{height:clamp(320px,calc(100dvh - 145px),900px)}
-aside{grid-area:components;display:flex;flex-direction:column;min-height:0;
-max-height:calc(100dvh - 150px);min-width:0;overflow:auto;background:var(--surface);
+/* The spanning sidebar must not size the model and controls rows. */
+aside{grid-area:components;display:flex;flex-direction:column;min-height:0;contain:size;
+min-width:0;overflow:auto;background:var(--surface);
 border:1px solid var(--divider);border-radius:12px;padding:14px}
 aside h2{font-size:14px;margin:0 0 8px;color:var(--control-text)}
 #search{background:var(--control);color:var(--text);border:1px solid var(--border);border-radius:6px;
