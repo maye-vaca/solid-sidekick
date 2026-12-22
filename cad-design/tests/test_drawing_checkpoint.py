@@ -40,7 +40,7 @@ class CheckpointTests(unittest.TestCase):
             data["options"].append(option)
         content = render(data)
         self.assertEqual(content.count("<section>"), 4)
-        self.assertEqual(content.count('viewBox="0 -80 100 80"'), 4)
+        self.assertEqual(content.count('data-model-bounds="0 0 100 80"'), 4)
         self.assertIn("Fixed in all alternatives", content)
         self.assertIn("Choose A, B, C or D", content)
         for labels in (("A", "B", "A", "B"), ("A", "B", "D", "C")):
@@ -80,13 +80,14 @@ class CheckpointTests(unittest.TestCase):
                                 const heading=node.querySelector('h2'),svg=node.querySelector('svg');
                                 const h=heading.getBoundingClientRect(),s=svg.getBoundingClientRect();
                                 return {hBottom:h.bottom,sTop:s.top,sBottom:s.bottom,w:s.width,height:s.height,
+                                        frameRatio:svg.viewBox.baseVal.width/svg.viewBox.baseVal.height,
                                         headingFits:heading.scrollHeight<=heading.clientHeight+1};
                             })""")
                             self.assertEqual(len(boxes), count)
                             for box in boxes:
                                 self.assertTrue(box["headingFits"])
                                 self.assertGreaterEqual(box["sTop"]+.1, box["hBottom"])
-                                self.assertAlmostEqual(box["w"]/box["height"], 1.25, delta=.01)
+                                self.assertAlmostEqual(box["w"]/box["height"], box["frameRatio"], delta=.01)
                             if width == 1280:
                                 for index in range(0, count, 2):
                                     self.assertAlmostEqual(boxes[index]["sTop"], boxes[index+1]["sTop"], delta=.1)
@@ -95,6 +96,57 @@ class CheckpointTests(unittest.TestCase):
                                 for before, after in zip(boxes, boxes[1:]):
                                     self.assertGreater(after["sTop"], before["sBottom"])
                             self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
+            finally:
+                browser.close()
+
+    @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Checkpoint layout requires actual Chromium/Edge")
+    def test_feature_labels_stay_outside_geometry_at_desktop_and_mobile_widths(self):
+        from playwright.sync_api import sync_playwright
+
+        data = proposal()
+        data["bounds_mm"] = [[0, 0], [120, 80]]
+        data["options"][1].update(
+            title="L-bracket with a back plate and rail saddle",
+            material=[[[10, 10], [95, 10], [95, 30], [30, 30], [30, 70], [10, 70]]],
+            voids=[[[35, 30], [75, 30], [75, 42], [35, 42]]],
+            labels=[{"at": [55, 36], "text": "40 mm rail saddle"},
+                    {"at": [60, 15], "text": "base plate"},
+                    {"at": [20, 55], "text": "back plate"}])
+        data["options"][0]["labels"][0]["text"] *= 12
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            path = Path(directory) / "checkpoint.html"
+            path.write_text(render(data), encoding="utf-8")
+            browser = pw.chromium.launch(executable_path=os.environ["CADKIT_BROWSER"], headless=True)
+            try:
+                page = browser.new_page()
+                for width in (1280, 375):
+                    with self.subTest(width=width):
+                        page.set_viewport_size({"width": width, "height": 900})
+                        page.goto(path.as_uri())
+                        panels = page.locator("section").evaluate_all("""nodes=>nodes.map(node=>{
+                            const svg=node.querySelector('svg'),geometry=svg.querySelector('.geometry');
+                            const s=svg.getBoundingClientRect(),g=geometry.getBoundingClientRect();
+                            return {frame:svg.getAttribute('viewBox'),geometryRight:g.right,svgBottom:s.bottom,
+                                glyphs:[...svg.querySelectorAll('text')].map(text=>({
+                                    text:text.textContent,left:text.getBoundingClientRect().left})),
+                                labels:[...node.querySelectorAll('.annotations li')].map(label=>({
+                                    text:label.textContent,top:label.getBoundingClientRect().top,
+                                    fits:label.scrollWidth<=label.clientWidth+1})),
+                                polygons:[...geometry.querySelectorAll('polygon')].map(polygon=>
+                                    [...polygon.points].map(point=>[point.x,-point.y]))};
+                        })""")
+                        self.assertEqual(panels[0]["frame"], panels[1]["frame"])
+                        for panel, option in zip(panels, data["options"]):
+                            self.assertEqual(panel["polygons"], option["material"] + option["voids"])
+                            self.assertEqual(len(panel["labels"]), len(option["labels"]))
+                            for glyph in panel["glyphs"]:
+                                self.assertGreater(glyph["left"], panel["geometryRight"])
+                            for label in panel["labels"]:
+                                self.assertGreaterEqual(label["top"], panel["svgBottom"] - .1)
+                                self.assertTrue(label["fits"])
+                        self.assertEqual([label["text"] for label in panels[1]["labels"]],
+                                         ["back plate", "40 mm rail saddle", "base plate"])
+                        self.assertTrue(page.evaluate("document.documentElement.scrollWidth<=innerWidth"))
             finally:
                 browser.close()
 
@@ -131,7 +183,7 @@ class CheckpointTests(unittest.TestCase):
             path.write_text(json.dumps(data), encoding="utf-8")
             page = write(project, path)
             content = page.read_text(encoding="utf-8")
-            self.assertEqual(content.count('viewBox="0 -80 100 80"'), 2)
+            self.assertEqual(content.count('data-model-bounds="0 0 100 80"'), 2)
             self.assertIn("&lt;script&gt;", content)
             self.assertNotIn("<script>", content)
             self.assertIn("central void", content)

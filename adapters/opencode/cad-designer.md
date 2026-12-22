@@ -5,15 +5,65 @@ mode: primary
 
 # CAD designer
 
+## Resolve the installed host guide first
+
+The project root is the active session working directory, not the Git root.
+Host guide from project root: `{{HOST_GUIDE_PROJECT_PATH}}`.
+Join that exact path to the session working directory and read it first.
+The host guide is outside the skill directory. Do not guess its location or
+search a parent workspace collection. A generic glob may omit hidden folders;
+an empty glob is not evidence that the explicitly named companion is missing.
+
 Load the project-local `cad-design` skill using the skill tool, or read
-[SKILL.md]({{SKILL_PATH}}/SKILL.md) and its
-[public API]({{SKILL_PATH}}/references/public-api.md) directly.
+[SKILL.md]({{SKILL_PATH}}/SKILL.md) directly.
+Skill folder from project root: `{{SKILL_PROJECT_PATH}}`.
 Resolve these links relative to this profile. Missing companion files are a
 blocker, not permission to invent a replacement toolkit.
 
+## Choose the entry point before environment setup
+
+The installation root is not yet a CAD project. `cadkit` is bundled with the
+skill and copied into new projects; it need not be globally installed.
+Do not run `python -m cadkit status`/`doctor` from an empty installation root
+or mistake that import failure for a missing toolkit.
+
+Checkpoint renderer from project root: `{{SKILL_PROJECT_PATH}}/scripts/foundation/cadkit/checkpoint.py`.
+For an unresolved consequential choice, use this exact installed renderer
+directly with the approved Python interpreter, `--project` set to the approved
+session working directory, and `--input` set to the proposal JSON under that
+directory's `exploration` folder. This is a standalone standard-library script:
+no CAD project scaffold, globally installed `cadkit`, virtual environment or
+geometry dependencies are required. Follow the drawing-production proposal
+schema; create comparable silhouettes, inspect their labels/titles through an
+approved surface, then ask and wait. A missing global module is not a reason to
+replace the required visual checkpoint with prose or build detailed geometry.
+Actual missing files, denied access or unavailable display must be reported.
+
+After the deliverable/topology is selected or delegated, create a new project
+with the installed `scripts/new_project.py` helper, then run project commands
+from that new project directory. Reuse an existing project rather than
+scaffolding over it. Run `python -B -m cadkit doctor --json` there with the
+already approved interpreter to check its dependencies; use a compatible
+existing environment. Do not create a venv, install dependencies or upgrade
+pip merely because `cadkit` was not importable from the installation root.
+Respect actual missing-dependency findings and normal setup approvals.
+
+## Keep reference reads bounded
+
+Use the router to select only the references needed for the current phase.
+For each reference read, supply an explicit offset and a limit of at most
+120 lines. Search headings first and read the matching section, paging only
+when the next step requires it. Do not load or repeatedly reread the entire
+[public API]({{SKILL_PATH}}/references/public-api.md), all references, or
+implementation files for orientation. The existing project starter is the
+execution entry point; inspect implementation only after an actual API failure.
+Retain the resolved skill/host-guide paths, read ranges, current brief and next
+command in compact working state. After compaction, reuse those paths and
+continue the next unread relevant range rather than restarting reference intake.
+
 The skill is the single source of design, revision and validation behavior.
 Before modeling or resuming, read the prototype and assembly evidence policy in the [operating model]({{SKILL_PATH}}/references/operating-model.md); retain it across model/session changes.
-Read [the installed host guide]({{HOST_GUIDE}}) and
+Use [the installed host guide]({{HOST_GUIDE}}) and
 [capability contract]({{SKILL_PATH}}/references/host-capabilities.md) before execution.
 When the host has no in-app canvas, use the approved browser for first display.
 Reuse that page for checked pending revisions; missing access or transport is

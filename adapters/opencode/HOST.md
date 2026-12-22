@@ -40,14 +40,39 @@ Denied operations stop without switching tools or endpoints.
 
 Setup notes for a fresh OpenCode + Ollama project:
 1. Install this adapter into the project (the installer refuses package
-   folders containing unlisted files; copy a git checkout to a clean folder
-   first).
+   folders containing unlisted files; use the explicit clean-release tooling
+   in the shared release guide rather than installing from a Git checkout).
 2. Add an Ollama provider to your opencode.json (for example
    `ollama` with `npm: "@ai-sdk/openai-compatible/chat"`, a
    `http://localhost:11434/v1` baseURL, and the model IDs you want);
    OpenCode does not discover Ollama automatically.
 3. Quit and restart OpenCode so the `cad-designer` agent and `cad-design`
    skill are loaded.
-4. Install the Python runtime dependencies listed in
-   `{{SKILL_PATH}}/scripts/foundation/requirements.txt` for the project
-   interpreter you use.
+4. For detailed modeling, check the approved project interpreter against
+   `{{SKILL_PATH}}/scripts/foundation/requirements.txt`. Reuse compatible
+   installed dependencies; install only when required under normal approvals.
+
+The installation root is not a generated CAD project, and the bundled
+`cadkit` package is not installed into global site-packages. Before a topology
+choice, invoke the profile's exact project-relative checkpoint renderer as a
+script with explicit `--project` and `--input` paths. It uses only Python's
+standard library and writes beneath `exploration`; no scaffold, venv or
+geometry-package installation is needed for comparable interpretation pages.
+Use approved delivery/inspection capabilities and report unavailable display;
+neither page creation nor a prose fallback establishes inspected visuals.
+
+For a selected/delegated detailed design, use the installed `new_project.py`
+helper and switch to the generated project before `python -m cadkit` commands.
+The helper copies the package locally without installing or executing geometry.
+From there, `python -B -m cadkit doctor --json` checks the approved interpreter.
+An import failure from the installation root is not evidence that these
+bundled entry points are absent, nor a reason to upgrade pip or global packages.
+
+The installed agent includes the manifest's exact project-relative host-guide,
+skill and checkpoint paths. Resolve them from OpenCode's session working directory, which can differ
+from the Git root. Default OpenCode glob searches can omit hidden `.opencode`;
+use the named file rather than treating an empty glob as a missing installation.
+The profile also limits reference reads to explicit pages of at most 120 lines.
+These are loading/usability safeguards, not a hard context limit or evidence of
+native CAD success. Keep the provider budget matched to the effective serving
+context; automatic compaction does not make oversized tool results safe.

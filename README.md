@@ -167,6 +167,7 @@ installer connects them to neither; you do that separately.
    ```json
    {
      "$schema": "https://opencode.ai/config.json",
+     "compaction": { "auto": true, "reserved": 8192 },
      "provider": {
        "ollama": {
          "npm": "@ai-sdk/openai-compatible",
@@ -175,7 +176,7 @@ installer connects them to neither; you do that separately.
          "models": {
            "qwen3.8:27b": {
              "name": "Qwen 3.8 27B",
-             "limit": { "context": 262144, "output": 32768 }
+             "limit": { "context": 32768, "input": 32768, "output": 8192 }
            }
          }
        }
@@ -186,6 +187,20 @@ installer connects them to neither; you do that separately.
    Pick a model large enough for agentic tool use (a 27B-class or larger local
    model is a sensible floor). List it in `models` so it shows in the model
    picker.
+
+   Match these budgets to Ollama's **effective serving context**, not just the
+   model's nominal capacity. The 32,768-token window above is an example, not
+   a universal model capacity; check the loaded model's `context_length` with
+   `GET http://127.0.0.1:11434/api/ps`. Advertising 262K while serving 32K can
+   truncate away the original user turn after tools.
+
+   These `limit` and `compaction` fields were checked with OpenCode 1.19.5;
+   verify your installed version's configuration schema if it differs.
+   Keep automatic compaction enabled with room for output and continuation.
+   Here the 8,192-token reserve triggers compaction at 24,576 input tokens;
+   it is not a guarantee against one oversized tool result. Paginate large
+   reference reads rather than loading an entire reference into a small window.
+   A successful continuation diagnostic is not CAD workflow acceptance.
 
 3. Launch OpenCode from the project folder so it discovers the installed
    agent: `opencode` in that directory, then pick the `cad-designer` agent

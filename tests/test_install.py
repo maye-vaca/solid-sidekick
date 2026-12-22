@@ -1,3 +1,4 @@
+from copy import deepcopy
 import hashlib
 import importlib.util
 import json
@@ -6,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -86,6 +88,78 @@ class InstallerTests(unittest.TestCase):
             result = installer.install(ROOT, destination, "opencode", dry_run=True)
             self.assertEqual(result["status"], "dry_run")
             self.assertFalse(destination.exists())
+
+    def test_opencode_project_anchor_tracks_relocated_manifest_paths(self):
+        manifest, content = installer.verified_package(ROOT)
+        manifest = deepcopy(manifest)
+        config = manifest["hosts"]["opencode"]
+        config["profile"] = ".opencode/profiles/nested/cad-designer.md"
+        config["guide"] = ".opencode/guides/project-host.md"
+        config["skill"] = ".opencode/resources/cad-skill"
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "workspace with spaces"
+            with patch.object(installer, "verified_package", return_value=(manifest, content)):
+                installer.install(ROOT, destination, "opencode")
+            profile = destination / config["profile"]
+            text = profile.read_text(encoding="utf-8")
+            anchor = re.search(r"Host guide from project root: `([^`]+)`", text)[1]
+            link = re.search(r"\[the installed host guide\]\(([^)]+)\)", text)[1]
+            self.assertEqual((destination / anchor).resolve(), (profile.parent / link).resolve())
+            self.assertTrue((destination / anchor).is_file())
+            skill_anchor = re.search(r"Skill folder from project root: `([^`]+)`", text)[1]
+            self.assertEqual((destination / skill_anchor).resolve(), (destination / config["skill"]).resolve())
+            self.assertTrue((destination / skill_anchor / "SKILL.md").is_file())
+            self.assertFalse((destination / "opencode.json").exists())
+
+    def test_opencode_fresh_checkpoint_runs_without_site_packages_or_project_scaffold(self):
+        manifest, content = installer.verified_package(ROOT)
+        proposal = {
+            "schema_version": 1, "question": "Choose the outline", "view": "Front / X right, Z up",
+            "bounds_mm": [[0, 0], [40, 30]], "fixed": ["Same 40 mm frame"],
+            "options": [
+                {"id": label, "title": title, "material": [outline],
+                 "voids": [], "labels": [{"at": [2, 25], "text": "40 mm frame"}]}
+                for label, title, outline in (
+                    ("A", "Closed outline", [[0, 0], [40, 0], [40, 20], [0, 20]]),
+                    ("B", "L-shaped outline", [[0, 0], [40, 0], [40, 5], [5, 5], [5, 20], [0, 20]]))
+            ],
+        }
+        for relocated in (False, True):
+            configured = deepcopy(manifest)
+            config = configured["hosts"]["opencode"]
+            if relocated:
+                config.update(profile=".opencode/profiles/nested/designer.md",
+                              guide=".opencode/guides/host.md", skill=".opencode/resources/cad-skill")
+            with self.subTest(relocated=relocated), tempfile.TemporaryDirectory() as directory:
+                destination = Path(directory) / "workspace with spaces"
+                with patch.object(installer, "verified_package", return_value=(configured, content)):
+                    installer.install(ROOT, destination, "opencode")
+                text = (destination / config["profile"]).read_text(encoding="utf-8")
+                renderer = destination / re.search(r"Checkpoint renderer from project root: `([^`]+)`", text)[1]
+                self.assertEqual(renderer.resolve(), (destination / config["skill"] /
+                                 "scripts/foundation/cadkit/checkpoint.py").resolve())
+                protected = destination / "customer.txt"
+                protected.write_bytes(b"leave intact")
+                exploration = destination / "exploration"
+                exploration.mkdir()
+                input_path = exploration / "shape-choice.json"
+                input_path.write_text(json.dumps(proposal), encoding="utf-8")
+                completed = subprocess.run(
+                    [sys.executable, "-I", "-S", str(renderer), "--project", str(destination),
+                     "--input", str(input_path)], cwd=destination,
+                    check=True, capture_output=True, text=True, timeout=30)
+                event = json.loads(completed.stdout)
+                self.assertEqual(event["status"], "awaiting_selection")
+                self.assertFalse(event["model_changed"])
+                page = Path(event["page"])
+                self.assertEqual(page, exploration / "interpretation-choice.html")
+                markup = page.read_text(encoding="utf-8")
+                self.assertEqual(markup.count("<svg "), 2)
+                for label, title in (("A", "Closed outline"), ("B", "L-shaped outline")):
+                    self.assertIn(f"{label}: {title}", markup)
+                self.assertEqual(protected.read_bytes(), b"leave intact")
+                self.assertFalse((destination / "model.py").exists())
+                self.assertFalse((destination / ".venv").exists())
 
     def test_conflicts_refused_before_any_file_is_written(self):
         manifest, _ = installer.verified_package(ROOT)

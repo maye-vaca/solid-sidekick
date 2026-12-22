@@ -104,7 +104,9 @@ def plan_install(root, destination, host, execution_mode=None):
         text = content[relative_path(template_name).as_posix()].decode("utf-8")
         for token, value in {
             "{{SKILL_PATH}}": Path(os.path.relpath(skill, target.parent)).as_posix(),
+            "{{SKILL_PROJECT_PATH}}": skill.as_posix(),
             "{{HOST_GUIDE}}": Path(os.path.relpath(guide, target.parent)).as_posix(),
+            "{{HOST_GUIDE_PROJECT_PATH}}": guide.as_posix(),
             "{{EXECUTION_REQUEST}}": execution_mode,
         }.items():
             text = text.replace(token, value)
