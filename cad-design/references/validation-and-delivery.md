@@ -13,7 +13,7 @@ fit is disclosed uncertainty, not by itself a reason to block a useful trial.
 
 | Surface | Relevant check |
 |---|---|
-| Solid | Manifold status, finite coordinates, positive volume |
+| Solid | Manifold status, finite coordinates, positive volume; noncrossing, correctly oriented nested boundary shells |
 | Mesh | Watertightness, winding/positive volume, finite vertices |
 | Requested dimension | Bounds or direct geometric measurement against the requirement |
 | Mating interface | Hole/shaft dimensions, axes, insertion direction and measured clearance |
@@ -21,7 +21,7 @@ fit is disclosed uncertainty, not by itself a reason to block a useful trial.
 | Repeated parts | One definition, correct instance count and transforms |
 | Interference | Relevant pairs checked; acceptable/intentional intersections documented |
 | Motion | Geometry at relevant positions or a justified swept check, not just the final pose |
-| STL | Reload and measure bounds/scale in mm, including a small detailed part |
+| STL | Reload, bounds/scale in mm, solid difference and oriented triangle correspondence, including small details |
 | GLB | Preflight float32 precision; reload physical solids, triangle geometry, finishes and named placements in metres |
 | Optional 3MF companion | Check actual ZIP/XML, mm units, physical part/instance identity, explicit print transforms, geometry and source/evidence binding |
 | Viewer | Visible geometry, useful camera, selection/visibility controls and no rendering error |
@@ -107,11 +107,25 @@ need Playwright in the validation environment; geometry/export runtime does not.
 Preflight the executable and Playwright before retiring qualification or
 advancing a revision; a missing dependency must not consume an accepted handoff.
 Publish browser evidence only after every browser check passes.
-The checker reloads every current local and placed STL, compares bounds and
-symmetric solid differences, verifies manifest provenance/transforms and GLB
+The checker reloads every current local and placed STL, compares bounds,
+symmetric solid differences and the oriented triangle set, verifies manifest provenance/transforms and GLB
 sharing/scale/colors, checks all static instance pairs with AABB pruning, and
 exercises the real offline viewer. It uses native Manifold distance queries,
 not optional SciPy proximity tracing.
+
+For ordinary STLs, face order and cyclic triangle vertex starts may change;
+the generated triangle set must still agree within 0.0002 mm. Region-bearing
+local STLs additionally retain face order for finish bindings. Arbitrary
+retessellation is not qualified by this exporter check. The aggregate Boolean
+tolerance alone cannot excuse a missing small bore. Lightweight viewers must
+match packed source geometry and metadata, not just component names.
+
+Boundary-shell checks reject intersecting closed shells and invalid nesting
+while allowing disjoint positive bodies, negative cavity shells and positive
+islands within cavities. This is not a general self-intersection proof for a
+single connected boundary shell. Invalid/nonfinite Boolean volumes fail;
+signed roundoff no larger than 1e-9 mm^3 is counted by magnitude, never allowed
+to cancel missing or added material.
 
 GLB checks also compare the independently reloaded physical meshes to the
 source, not just their outer bounds. Missing holes can preserve both bounds
@@ -126,7 +140,14 @@ results as a JSON-compatible dictionary. `context` supplies `assembly`, `local`
 and `placed` Trimesh dictionaries, placed Manifold `solids`, `require`,
 `expect_bounds` and `expect_gap`. A deliberately intersecting design may declare
 `ALLOWED_OVERLAPS = (("first_id", "second_id"), ...)` in `checks.py`; explain each
-allowance. Unexpected overlaps greater than 0.01 mm^3 fail. The thin unit-test
+allowance. Unexpected overlaps greater than 1e-6 mm^3 fail; smaller positive
+residuals and the numerical threshold are recorded, not silently discarded.
+`expect_gap` independently checks overlap before measuring distance: zero
+distance cannot distinguish contact from penetration. A zero expected gap
+does not assert positive clearance. These numerical bounds are not hardware-fit
+tolerances; use direct full-interface dimension/probe checks for critical fits.
+The starter's passage probe covers the required bore, not just its central core,
+so volume-compensating widening cannot hide a restricted section. The thin unit-test
 wrapper must use the same allowances when the design requires them.
 
 Full results go to `output\validation.json`; successful stdout is a compact

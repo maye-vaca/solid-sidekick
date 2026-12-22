@@ -92,7 +92,8 @@ definition updates all its instances.
   solver, material strength solver or automatic fabrication planning is included.
 
 The toolkit checks positive solid volume, finite coordinates, watertightness and
-winding before export. It does not certify fit, strength, impact resistance,
+winding and boundary-shell crossing/nesting before export. It does not prove
+arbitrary connected-shell self-intersection freedom or certify fit, strength, impact resistance,
 safe mechanisms, tolerances or suitability for manufacture. Overlap checks
 are explicit and pair-specific, not automatic whole-assembly validation.
 It creates mesh models, **not exact STEP/B-rep CAD solids**.

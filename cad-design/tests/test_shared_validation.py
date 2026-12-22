@@ -3,9 +3,10 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
+import manifold3d as m
 import trimesh
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,7 +15,7 @@ from cadkit import Assembly, Instance, Part, Placement, VisualRegion
 from cadkit.assembly import solid_mesh
 from cadkit.geometry import box, cylinder
 from cadkit.validation import (
-    Context, capture_evidence, check_exports, preflight_browser, publish_evidence,
+    Context, boolean_volume, capture_evidence, check_exports, compare_solid, preflight_browser, publish_evidence,
 )
 
 
@@ -29,6 +30,138 @@ def example():
 
 
 class SharedValidationTests(unittest.TestCase):
+    def test_intersecting_or_incorrectly_nested_shells_are_not_valid_parts(self):
+        def combined(solids):
+            meshes = [solid.to_mesh64() for solid in solids]
+            offsets = np.cumsum([0] + [len(mesh.vert_properties) for mesh in meshes[:-1]])
+            return m.Manifold(m.Mesh64(
+                np.concatenate([mesh.vert_properties for mesh in meshes]),
+                np.concatenate([mesh.tri_verts + offset for mesh, offset in zip(meshes, offsets)])))
+
+        for offset in ((5, 5, 5), (2, 2, 2)):
+            other = box(10, 10, 10).translate(offset) if offset[0] == 5 else box(2, 2, 2).translate(offset)
+            with self.subTest(offset=offset), self.assertRaisesRegex(ValueError, "shell"):
+                Part("bad", combined([box(10, 10, 10), other]), "Bad", "Concept", "#ffffff")
+        # Disconnected bodies and correctly oriented nested cavities/islands remain valid.
+        hollow = box(10, 10, 10) - box(6, 6, 6).translate((2, 2, 2))
+        for solid in (box(2, 2, 2) + box(2, 2, 2).translate((4, 0, 0)),
+                      hollow, hollow + box(2, 2, 2).translate((4, 4, 4))):
+            solid_mesh(solid)
+
+    def test_impossible_boolean_difference_is_not_accepted(self):
+        for volumes in ((-1, 0), (float("nan"), 0), (float("inf"), 0)):
+            actual, expected = MagicMock(), MagicMock()
+            expected.volume.return_value = 10
+            (actual - expected).volume.return_value = volumes[0]
+            (expected - actual).volume.return_value = volumes[1]
+            (actual - expected).status.return_value = m.Error.NoError
+            (expected - actual).status.return_value = m.Error.NoError
+            with self.subTest(volumes=volumes), self.assertRaisesRegex(ValueError, "difference"):
+                compare_solid(actual, expected, "Invalid comparison")
+
+    def test_boolean_roundoff_is_measured_and_invalid_status_fails(self):
+        solid = MagicMock()
+        solid.volume.return_value = -5e-10
+        solid.status.return_value = m.Error.NoError
+        self.assertEqual(boolean_volume(solid, "Roundoff"), 5e-10)
+        solid.status.return_value = m.Error.NotManifold
+        with self.assertRaisesRegex(ValueError, "invalid Boolean"):
+            boolean_volume(solid, "Invalid status")
+
+    def test_small_functional_interference_is_not_hidden_by_part_volume(self):
+        assembly = Assembly("Thin fit", "+Z up")
+        assembly.add_part(Part("plate", box(4, 4, .1) -
+                               cylinder(.48, .3).translate((2, 2, -.1)),
+                               "Plate", "Concept", "#ffffff"))
+        assembly.add_part(Part("pin", cylinder(.5, 1).translate((2, 2, -.45)),
+                               "Pin", "Concept", "#ffffff"))
+        assembly.add_instance(Instance("plate", "plate"))
+        assembly.add_instance(Instance("pin", "pin"))
+        context = Context(assembly)
+        with self.assertRaisesRegex(ValueError, "interference"):
+            context.check_interferences()
+        with self.assertRaisesRegex(ValueError, "interference"):
+            context.expect_gap("plate", "pin", 0)
+        self.assertEqual(len(context.check_interferences([("plate", "pin")])["documented_overlaps"]), 1)
+
+    def test_small_missing_hole_in_large_stl_is_rejected(self):
+        assembly = Assembly("Large plate", "+Z up")
+        stock = box(300, 300, 10)
+        assembly.add_part(Part("plate", stock - cylinder(.5, 12).translate((150, 150, -1)),
+                               "Plate", "Concept", "#ffffff"))
+        assembly.add_instance(Instance("plate", "plate"))
+        with tempfile.TemporaryDirectory() as directory:
+            output = assembly.export(directory)
+            solid_mesh(stock).export(output / "parts" / "plate.stl", file_type="stl_ascii")
+            with self.assertRaisesRegex(ValueError, "STL.*geometry"):
+                check_exports(Context(assembly), output)
+
+    def test_shallow_positive_overlap_is_not_pruned_as_contact(self):
+        assembly = Assembly("Shallow overlap", "+Z up")
+        assembly.add_part(Part("plate", box(300, 300, 1), "Plate", "Concept", "#ffffff"))
+        assembly.add_instance(Instance("lower", "plate"))
+        assembly.add_instance(Instance("upper", "plate", Placement((0, 0, 1-1e-8))))
+        with self.assertRaisesRegex(ValueError, "Unexpected interference"):
+            Context(assembly).check_interferences()
+
+    def test_numerical_interference_residuals_are_reported(self):
+        assembly = Assembly("Residual", "+Z up")
+        assembly.add_part(Part("block", box(1, 1, 1), "Block", "Concept", "#ffffff"))
+        assembly.add_instance(Instance("first", "block"))
+        assembly.add_instance(Instance("second", "block", Placement((0, 0, 1-5e-7))))
+        context = Context(assembly)
+        result = context.check_interferences()
+        self.assertEqual(result["documented_overlaps"], [])
+        self.assertAlmostEqual(result["numerical_residuals"][0]["volume_mm3"], 5e-7)
+        for expected, tolerance in ((float("inf"), .0002), (0, float("inf"))):
+            with self.subTest(expected=expected, tolerance=tolerance):
+                with self.assertRaisesRegex(ValueError, "finite"):
+                    context.expect_gap("first", "second", expected, tolerance)
+
+    def test_stl_fidelity_accepts_face_reordering_and_cyclic_vertex_starts(self):
+        assembly = example()
+        with tempfile.TemporaryDirectory() as directory:
+            output = assembly.export(directory)
+            path = output / "parts" / "plate.stl"
+            mesh = trimesh.load_mesh(path)
+            mesh.faces = np.roll(mesh.faces[::-1], 1, axis=1)
+            mesh.export(path, file_type="stl_ascii")
+            check_exports(Context(assembly), output)
+
+    def test_lightweight_viewer_checks_framing_and_metadata_with_and_without_regions(self):
+        for regions in ((), (VisualRegion("finish", "Finish", "#ffffff", (0,)),)):
+            with self.subTest(regions=bool(regions)), tempfile.TemporaryDirectory() as directory:
+                assembly = example()
+                part = assembly.parts["plate"]
+                assembly.parts["plate"] = Part(part.id, part.solid, part.name, part.material,
+                                               part.color, visual_regions=regions)
+                output = assembly.export(directory)
+                path = output / "viewer.html"
+                html = path.read_text(encoding="utf-8")
+                marker = '<script id="model" type="application/json">'
+                payload = html.split(marker, 1)[1].split("</script>", 1)[0]
+                for key, value in (("extent", [0, 0, 0]), ("bounds", []),
+                                   ("title", "Stale title"), ("explicitMetadata", False),
+                                   ("material", "Wrong material"), ("notes", "Wrong notes")):
+                    data = json.loads(payload)
+                    record = data["parts"][0] if key in ("material", "notes") else data
+                    record[key] = value
+                    path.write_text(html.replace(payload, json.dumps(data)), encoding="utf-8")
+                    with self.subTest(key=key), self.assertRaisesRegex(ValueError, "[Vv]iewer"):
+                        check_exports(Context(assembly), output)
+
+    def test_plain_viewer_cannot_keep_stale_geometry_with_matching_ids(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first = example().export(Path(directory) / "first")
+            assembly = example()
+            original = assembly.parts["plate"]
+            assembly.parts["plate"] = Part("plate", box(20, 10, 2), original.name,
+                                          original.material, original.color)
+            output = assembly.export(Path(directory) / "second")
+            (output / "viewer.html").write_bytes((first / "viewer.html").read_bytes())
+            with self.assertRaisesRegex(ValueError, "viewer.*geometry"):
+                check_exports(Context(assembly), output)
+
     def test_glb_precision_failure_is_caught_before_serialization_or_output_replacement(self):
         shapes = (
             (box(125, 10, 10) - cylinder(1, 12).translate((60, 5, -1))).translate((125000000, 0, 0)),

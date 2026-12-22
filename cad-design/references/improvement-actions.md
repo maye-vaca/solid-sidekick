@@ -284,6 +284,23 @@ silently rebasing it, changing dimensions or delivering a missing format.
 Early-failure and deliberately damaged-serializer tests preserve prior files;
 large assembly placement with locally modeled detail remains supported.
 
+### Geometry and export validation
+
+The shared runtime now rejects crossing or incorrectly nested boundary shells,
+while retaining disconnected bodies, cavities and islands. Boolean checks reject
+invalid/nonfinite volumes and measure bounded signed roundoff by magnitude.
+Static interference checks use a recorded 1e-6 mm^3 allowance;
+gap checks reject penetration before measuring distance.
+
+Reloaded STLs must preserve oriented source triangles, allowing face reordering
+and cyclic vertex starts but not arbitrary retessellation. Lightweight viewer
+checks bind packed geometry, framing and metadata, not just component names.
+The starter passage probe covers the required bore radius and height, so
+volume-compensating widening cannot hide a restricted section.
+
+These checks do not prove arbitrary connected-shell self-intersection freedom
+or physical fabrication fit.
+
 The tangent-hole observation does not justify a general tangency prohibition.
 Redundant contained same-depth cuts and an internally tangent stepped bore
 pass normal export/reload regressions. Adjacent externally tangent through
