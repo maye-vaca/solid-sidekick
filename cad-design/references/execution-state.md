@@ -101,3 +101,17 @@ Paths reject traversal, absolute paths/streams and linked/reparse components.
 Writes use an exclusive lock and a same-directory replacement, rejecting a
 concurrent update. A leftover lock is an explicit error, never auto-deleted.
 Hashes are integrity checks, not signatures or authenticated execution proof.
+## Installed session workspace
+
+Installed scaffold/recipe creation reads the adjacent installer-generated
+absolute workspace contract, not Git root, ledger values or a model-selected
+root flag. The toolkit, session workspace and generated project are distinct.
+The project retains a hash-bound pointer; compact status/doctor report the
+identity without writing. Changed cwd/project/contract makes continuation stale
+or explicitly invalid; it never silently grants a new root or repairs evidence.
+Planned/recorded observations do not confer authorization. This mutable drift
+guard cannot intercept arbitrary shell bypass or concurrent malicious path
+replacement; filesystem permissions and host approvals remain authoritative.
+Uninstalled standalone source remains unbound and preserves explicit external
+destinations, not a native-session escape route.
+

@@ -170,6 +170,10 @@ def _load(root):
 
 
 def _save(root, record, previous):
+    from .workspace import inspect_project
+    workspace = inspect_project(root)
+    if workspace["status"] == "stale":
+        raise ValueError("Workspace identity is stale; no execution metadata was written")
     _validate(record)
     data = (_encoded(record) + "\n").encode("utf-8")
     if len(data) > MAX_STATE_BYTES:
@@ -240,6 +244,8 @@ def _context(root, status=None):
             or runtime_files != doctor["runtime"]["source_binding"]["files"]):
         raise ValueError("Loaded runtime source binding is incomplete; inspect doctor --json")
     environment = {key: doctor[key] for key in ("interpreter", "dependencies", "browser", "playwright")}
+    from .workspace import inspect_project
+    environment["session_workspace"] = inspect_project(root)
     binding = {
         "project": str(root),
         "source_sha256": _hash(_encoded({"project": files, "runtime": runtime_files}).encode()),
@@ -270,10 +276,15 @@ def inspect_execution(project, *, status=None):
     """Read without creating or repairing local state; suppress stale next hints."""
     root = _project(project)
     record, data = _load(root)
+    from .workspace import inspect_project
+    workspace = inspect_project(root)
     result = {"status": "missing" if data is None else "unknown", "path": STATE,
               "observations": len(record["observations"]), "read_ranges": len(record["reads"]),
               "next_action": None, "blocker": None, "reasons": [], "last_observation": None,
-              "scope": BOUNDARY}
+              "scope": BOUNDARY, "workspace": workspace}
+    if workspace["status"] == "stale":
+        result.update(status="stale", reasons=["session_workspace_changed"])
+        return result
     if data is None:
         return result
     binding, status, doctor = _context(root, status)

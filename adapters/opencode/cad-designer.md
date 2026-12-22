@@ -7,7 +7,19 @@ mode: primary
 
 ## Resolve the installed host guide first
 
-The project root is the active session working directory, not the Git root.
+Session workspace (host-selected installation destination): `{{SESSION_WORKSPACE}}`.
+Resolve every project-root anchor below from that exact session workspace,
+even if a tool changes cwd. The installed toolkit path is not a generated CAD
+project; a generated project must be a child of the session workspace.
+Git root never selects the workspace. Keep command cwd and recipe inputs
+inside this workspace, and pass an absolute child destination to creators.
+The installed adjacent workspace contract detects accidental path drift before
+scaffold/recipe writes. A moved installation needs an approved fresh reinstall;
+do not remove/change the contract or switch to unbound source to bypass refusal.
+This mutable toolkit guard is not a sandbox or permission grant; host approvals
+and filesystem permissions remain authoritative.
+
+The project root in relative links means the session workspace, not the Git root.
 Host guide from project root: `{{HOST_GUIDE_PROJECT_PATH}}`.
 Join that exact path to the session working directory and read it first.
 The host guide is outside the skill directory. Do not guess its location or

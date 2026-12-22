@@ -207,6 +207,13 @@ def diagnose(*, browser=None):
     selected_browser = browser if browser is not None else os.environ.get("CADKIT_BROWSER")
     browser_report = _browser(selected_browser)
     playwright = _package("playwright")
+    workspace_path = Path(__file__).with_name("workspace.py")
+    workspace_spec = importlib.util.spec_from_file_location("cadkit_workspace_doctor", workspace_path)
+    workspace_module = importlib.util.module_from_spec(workspace_spec)
+    exec(compile(workspace_path.read_bytes(), str(workspace_path), "exec"), workspace_module.__dict__)
+    workspace = workspace_module.inspect_project(root)
+    if workspace["status"] == "stale":
+        issues.append("Generated-project session workspace binding is stale; no automatic repair.")
     browser_report["automation_available"] = (
         browser_report["status"] == "available" and playwright["status"] == "available")
     return {
@@ -217,7 +224,7 @@ def diagnose(*, browser=None):
         "dependencies": packages,
         "runtime": {"foundation_directory": str(root), "package_directory": str(root / "cadkit"),
                     "working_directory": str(Path.cwd()), "source_binding": binding,
-                    "source_errors": errors},
+                    "source_errors": errors, "session_workspace": workspace},
         "browser": browser_report,
         "playwright": playwright,
         "baseline": _baseline(root, interpreter, packages, binding),
@@ -259,6 +266,7 @@ def main(argv=None):
             "status": report["status"], "read_only": True, "metadata_only": True,
             "python": report["interpreter"]["executable"],
             "runtime": report["runtime"]["package_directory"],
+            "session_workspace": report["runtime"]["session_workspace"],
             "dependencies": {
                 name: {key: value for key, value in package.items()
                        if key in ("version", "status", "version_check", "import_verified", "error")}

@@ -8,33 +8,36 @@ this is deliberately not a second catalog/implementation.
 
 ## Initial model
 
-Read host capabilities and operating safeguards first. Resolve deliverable and
-consequential choices before detailed geometry; reuse actual choices/delegation.
-For unknown blind/through topology, show cheap labeled alternatives and wait.
-The standalone installed checkpoint renderer needs no CAD environment.
+Generic workflow, no supplied shape or executable plan. Use approved
+interpreter/cwd and host capabilities; metadata never grants execution.
 
-Use the approved interpreter, scaffold only a new directory, then run doctor
-there. The installer root is not a CAD project. Existing projects are reused.
+1. Resolve deliverable/consequential choices; reuse actual facts/delegation.
+   If unresolved, show/inspect cheap checkpoint alternatives, ask and wait.
+   Keep accepted work intact.
+2. Existing project: reuse it. Inspect `python -B -m cadkit status --compact`
+   and `python -B -m cadkit execution show`; missing/stale state is not progress.
+3. New design: select a source generator below only for matching supplied
+   intent/values. Otherwise use the illustrative starter:
+   `python -B "<skill>\scripts\new_project.py" "<new-project>"`.
+   One creator once; never scaffold over an existing/generated project.
+   Change there, then `python -B -m cadkit doctor --compact`. Reuse dependencies;
+   install only after a real finding/intentional change with approval.
+4. Adapt `model.py`, sourced `design_brief.json` and independent `checks.py`
+   together; inspect rather than rewrite correct generator output. A riser
+   copy is not your design. Keep mm/+Z-up, explicit mm/in normalization once,
+   canonical revision/exports and void/material/affected-feature/neighbor checks.
+   Bounds/volume alone do not prove preservation.
+5. Ready source: `python -B -m cadkit.incremental qualify`, then
+   `python -B -m cadkit.incremental verify`. Supply approved `--browser` for
+   browser checks; otherwise report geometry-only. Metadata is not an ABI/
+   geometry pass. Preserve failures; use revision/recovery after publication.
+6. Inspect actual review evidence; separate exported/checked/displayed/pending/
+   applied. Keep the existing panel/state; only the user chooses Apply.
+   Missing access/denial is a blocker, not another transport route.
 
-```powershell
-python "<skill>\scripts\new_project.py" "<new project>"
-Set-Location "<new project>"
-python -B -m cadkit doctor --compact
-python -B -m cadkit status --compact
-python -B -m cadkit execution show
-```
-
-Only an actual dependency finding/intentional change with permission justifies
-installation. The riser is illustrative: adapt source, sourced brief and
-independent checks before first publication. Keep mm/+Z-up datums and normalize
-explicit mm/in once. No new recipe selector is implied.
-
-Then `python -m cadkit.incremental qualify` once, with the actual approved
-`--browser` when available, and `python -m cadkit.incremental verify`.
-No browser means geometry-only; metadata readiness is not a smoke/ABI pass.
-Checks: project `checks.py`, actual export reloads and required browser evidence.
-Read generated README first; advanced contracts stay in copied PROJECT_GUIDE.
 Execution plans/read records are optional metadata, not execution proof or permission.
+Full contracts and generated README/PROJECT_GUIDE remain available. No software
+check proves physical fit, fabrication or human approval.
 
 ## Revision
 
@@ -126,6 +129,12 @@ from independent sourced requirements, never from a failing result. Retain
 full-bore/floor/material probes and named affected neighbors/fused caps; bounds
 or aggregate volume alone cannot prove feature survival.
 No browser means geometry_passed_browser_not_run, not a viewer pass.
+After successful qualify + current freshness verify, inspect actual validation
+and verified handoff; reuse exactly covered checks while source/brief/exports
+match. Diagnose only missing requirements, errors, contradictions or stale
+hashes via bounded exact contracts, not a parallel guessed SDK/reload pipeline.
+Use returned paths; inventory once if needed without truncation. Review launch
+is not observed rendering; denied/not_run stays blocked/unverified, never Apply.
 Pointers: templates/checks.py and validation-and-delivery.md; use qualify then
 verify, not custom validation/recovery infrastructure or invented approval.
 

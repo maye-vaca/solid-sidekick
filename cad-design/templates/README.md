@@ -16,6 +16,9 @@ python -B -m cadkit status --json
 ```
 
 Doctor reports dependencies/runtime identity, not a geometry or browser pass.
+Installed creations retain a pointer to their host-selected session workspace;
+compact diagnostics report it read-only. A moved/out-of-workspace bound project
+has stale continuation, not permission to repair/rebind metadata automatically.
 Use a compatible existing environment first. Install only after an actual
 missing-dependency finding or intentional dependency change, with normal
 permission: [conditional setup](PROJECT_GUIDE.md#dependency-setup-only-after-a-finding).

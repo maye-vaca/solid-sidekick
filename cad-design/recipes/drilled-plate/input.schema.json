@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Opt-in sharp rectangular plate with separate circular through holes",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "source", "status", "unit", "width", "depth", "thickness", "hole_type", "holes"],
+  "properties": {
+    "name": {"type": "string", "minLength": 1, "maxLength": 160},
+    "source": {"type": "string", "minLength": 1, "maxLength": 1000},
+    "status": {"enum": ["measured", "confirmed", "assumed", "estimated"]},
+    "unit": {"enum": ["mm", "in"]},
+    "width": {"type": "number", "exclusiveMinimum": 0},
+    "depth": {"type": "number", "exclusiveMinimum": 0},
+    "thickness": {"type": "number", "exclusiveMinimum": 0},
+    "hole_type": {"const": "through"},
+    "holes": {
+      "type": "array", "minItems": 1, "maxItems": 64,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["x", "y", "diameter"],
+        "properties": {
+          "x": {"type": "number", "exclusiveMinimum": 0},
+          "y": {"type": "number", "exclusiveMinimum": 0},
+          "diameter": {"type": "number", "exclusiveMinimum": 0}
+        }
+      }
+    }
+  },
+  "$comment": "Finite real numbers only, no booleans. Every circular hole must fit strictly inside all edges; holes must be strictly separate, not touching or overlapping. All lengths use the explicit common unit. Geometry/export validation remains required."
+}

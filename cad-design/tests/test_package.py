@@ -222,7 +222,7 @@ class PackageTests(unittest.TestCase):
                 "cadkit/drawing.py", "cadkit/checkpoint.py", "drawing-settings.json",
                 "cadkit/construction.py", "cadkit/manufacturing.py", "cadkit/review_server.py", "serve_review.py",
                 "cadkit/__main__.py", "cadkit/status.py", "cadkit/doctor.py", "cadkit/errors.py",
-                "cadkit/fit.py", "cadkit/execution.py", ".gitignore",
+                "cadkit/fit.py", "cadkit/execution.py", "cadkit/workspace.py", ".gitignore",
             }
             self.assertEqual(
                 {p.relative_to(project).as_posix() for p in project.rglob("*") if p.is_file()},

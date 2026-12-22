@@ -216,7 +216,7 @@ def check_installs(package, output):
         if first.returncode:
             raise ValueError(f"{host} installation failed: {first.stderr}")
         receipt = read_json(destination / ".mechanical-design-toolkit" / f"{host}.json")
-        _, _, plan, _ = module["plan_install"](package, output / f"plan-{host}", host)
+        _, _, plan, _ = module["plan_install"](package, destination, host, check_conflicts=False)
         for name, data in plan.items():
             if read_file(destination, name.as_posix()) != data:
                 raise ValueError(f"{host} installed bytes differ: {name}")
@@ -250,11 +250,9 @@ def migration_preview(package, destination, host):
     ):
         raise ValueError("Invalid or mismatched installation receipt")
     execution = receipt.get("requested_execution") if receipt else None
-    # Plan against a nonexistent lexical destination, never the existing installation.
-    plan_root = package.parent / ("preview-only-" + digest(str(destination).encode())[:16])
-    if plan_root.exists():
-        raise ValueError("Preview planning sentinel already exists")
-    _, _, plan, _ = module["plan_install"](package, plan_root, host, execution)
+    # Render absolute workspace bindings for the actual destination without writing.
+    _, _, plan, _ = module["plan_install"](
+        package, destination, host, execution, check_conflicts=False)
     proposed = {name.as_posix(): data for name, data in plan.items()
                 if name.parts[0] != ".mechanical-design-toolkit"}
     old_files = receipt["files"] if receipt else {}

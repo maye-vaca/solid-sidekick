@@ -10,16 +10,22 @@ policies. Use the bundled toolkit in the user's approved folder/environment;
 model location and CAD execution location are independent. Do not replace its
 renderer, globally install the skill, or create an agent by default.
 All bundled paths are relative to this file.
+For installed use, distinguish the profile's absolute session workspace from
+this toolkit and the generated project. Keep creator cwd/input/output there;
+Git root, ledger values and arbitrary flags do not authorize a different root.
+Refusals require inspection, not editing/removing the mutable drift contract.
 
 ## Choose the next workflow
 
 | Need | Read only what is needed next |
 | --- | --- |
+| Opt-in initial workflow recipe | [Initial tracked-model workflow](recipes/initial-tracked-model.md); explicit phases/gates only, no supplied geometry or automatic execution |
+| Opt-in drilled-plate geometry recipe | [Explicit drilled plate](recipes/drilled-plate/README.md); only for matching supplied topology and dimensions, source generation is not validation/approval |
 | Existing project orientation | [Status and operating safeguards](references/workflow-status.md#read-only-orientation); run `python -m cadkit status --json` from the project |
 | Compact continuation | [Opt-in execution state](references/execution-state.md); `python -B -m cadkit status --compact` and `doctor --compact` are read-only; recording plans/results is explicit and never authorizes execution or Apply |
 | Environment/setup diagnosis | [Host capabilities](references/host-capabilities.md), then `python -m cadkit doctor --json`; no automatic install/repair |
 | Physical trial feedback | [Local empirical fit log](references/public-api.md#local-empirical-fit-observations); observations do not revise nominal geometry |
-| Initial model | [Operating model](references/operating-model.md) and [workflow safeguards](references/workflow-status.md#detailed-workflow-load-before-modeling-revision-or-publication), then exact `initial-model` lookup before modeling |
+| Initial model | [Operating model](references/operating-model.md) and [workflow safeguards](references/workflow-status.md#detailed-workflow-load-before-modeling-revision-or-publication), then exact `initial-model` lookup before modeling; its bounded output includes the generic workflow and physically available geometry-recipe help/limits |
 | Revision | Exact `revision`, `assembly` or `checks` lookup as needed; retain the operating/workflow safeguards |
 | Recovery | Exact `recovery` lookup; retain failed lineage and intact baseline |
 | Published correction/handoff/recovery | [Tracked revision workflow](references/workflow-status.md#build-show-revise), then [incremental handoff](references/regions-and-incremental.md) and [revision review](references/timing-and-review.md) |

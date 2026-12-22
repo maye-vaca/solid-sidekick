@@ -1,5 +1,17 @@
 # OpenCode host mapping
 
+Session workspace: `{{SESSION_WORKSPACE}}` (the host-approved installation
+destination). This is distinct from the installed skill directory and any
+generated CAD project. Resolve profile project-root anchors from this absolute
+workspace even after a tool changes cwd; Git root is not the workspace.
+Keep command cwd, input JSON and generated projects inside it. The installer
+writes an adjacent workspace contract used automatically by scaffold and
+drilled-plate creation before any parent/staging/destination writes. There is
+no model-supplied root flag. A moved/stale installation must be inspected and
+freshly installed through the approved host route, not unbound or edited to
+bypass refusal. The contract is mutable defense-in-depth, not a sandbox,
+permission grant or protection from arbitrary shell/file changes.
+
 Requested execution: `{{EXECUTION_REQUEST}}`. Treat this as intent, not detected
 access or a permission grant. Follow the
 [shared capability contract]({{SKILL_PATH}}/references/host-capabilities.md).

@@ -109,6 +109,14 @@ class InstallerTests(unittest.TestCase):
             skill_anchor = re.search(r"Skill folder from project root: `([^`]+)`", text)[1]
             self.assertEqual((destination / skill_anchor).resolve(), (destination / config["skill"]).resolve())
             self.assertTrue((destination / skill_anchor / "SKILL.md").is_file())
+            self.assertIn(
+                f"Session workspace (host-selected installation destination): `{destination.resolve()}`", text)
+            binding = json.loads((destination / config["skill"] / "scripts" /
+                                  "workspace-binding.json").read_bytes())
+            self.assertEqual(binding["workspace"], str(destination.resolve()))
+            self.assertEqual(binding["skill"], str((destination / config["skill"]).resolve()))
+            self.assertEqual(binding["profile"], str(profile.resolve()))
+            self.assertEqual(binding["profile_sha256"], hashlib.sha256(profile.read_bytes()).hexdigest())
             self.assertFalse((destination / "opencode.json").exists())
 
     def test_opencode_fresh_checkpoint_runs_without_site_packages_or_project_scaffold(self):

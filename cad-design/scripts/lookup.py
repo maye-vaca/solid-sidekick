@@ -59,6 +59,24 @@ def contract_pages(text):
     return pages
 
 
+def initial_discovery(root):
+    resources = [root / "scripts" / "drilled_plate.py"] + [
+        root / "recipes" / "drilled-plate" / name
+        for name in ("README.md", "PROJECT_README.md", "input.schema.json",
+                     "model.py", "checks.py", "plate_spec.py")
+    ]
+    if not any(path.exists() or path.is_symlink() for path in resources):
+        return "\nNo bundled geometry recipe is available here; use the generic path above.\n"
+    missing = [path.relative_to(root).as_posix() for path in resources if not path.is_file()]
+    if missing:
+        raise FileNotFoundError("Incomplete installed geometry recipe: " + ", ".join(missing))
+    recipe = resources[1].read_text(encoding="utf-8").replace(
+        "](input.schema.json)", "](recipes/drilled-plate/input.schema.json)")
+    return ("\n## Available opt-in geometry recipe (source generation only)\n"
+            "Source: recipes/drilled-plate/README.md (paths relative to installed skill)\n\n" +
+            recipe.rstrip() + "\n")
+
+
 def lookup(topic=None, *, contract=False, page=1, root=SKILL_ROOT):
     references = root / "references"
     index = json.loads((references / "lookup-index.json").read_text(encoding="utf-8"))
@@ -86,6 +104,8 @@ def lookup(topic=None, *, contract=False, page=1, root=SKILL_ROOT):
     signatures = "\n".join(signature(root, filename, symbol)
                            for filename, symbol in entry.get("symbols", []))
     text = card
+    if topic == "initial-model":
+        text += initial_discovery(root)
     if signatures:
         text += "\nCanonical signatures (AST, no imports; methods include self):\n```python\n"
         text += signatures + "\n```\n"

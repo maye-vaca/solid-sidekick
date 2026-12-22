@@ -21,6 +21,8 @@ def fixture(root):
         "VERSION": b"1.0\n", "LICENSE": b"license\n", "THIRD_PARTY_NOTICES": b"notices\n",
         "cad-design/SKILL.md": b"skill\n",
         "cad-design/VERSION": b"runtime 1.0\n",
+        "cad-design/scripts/new_project.py": b"synthetic binding-only scaffold fixture\n",
+        "cad-design/scripts/foundation/cadkit/workspace.py": b"synthetic binding-only guard fixture\n",
         "examples/preserved/file-hashes.json": b'{ "historical": "do not reformat" }\r\n',
         "examples/preserved/evidence.bin": b"\x00historical\r\n",
     }
