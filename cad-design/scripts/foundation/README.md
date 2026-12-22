@@ -54,10 +54,11 @@ and documented, not silently rotated.
 
 Each export is built in a temporary directory before publishing generated files.
 A write/permission failure during publication is reported, but publication is
-not transactional. Rerunning replaces same-named generated files. Unrelated
-files and STLs from formerly named components are not deleted: use a fresh output
-folder after renaming/removing components, or follow manifest.json for the
-current file set rather than scanning an old directory.
+not transactional. Rerunning replaces same-named generated files and removes
+obsolete local/placed STLs owned by the previous manifest, after validating
+cleanup paths. Unrelated files are preserved. Keep unrelated STLs outside
+`parts`/`assembled`; the shared checker rejects unexpected STL membership.
+Use separate output folders when preserving revision history.
 
 ## Build your own assembly
 

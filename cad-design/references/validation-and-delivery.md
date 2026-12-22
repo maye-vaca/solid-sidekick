@@ -245,8 +245,12 @@ cut list or drilling template. Explain exclusions that materially affect use.
 
 The exporter stages a build before replacing generated files, but publication
 is not an atomic transaction. A file lock or permissions error must be reported.
-The exporter preserves unrelated files and old renamed STLs; use a new output
-directory for revisions that remove/rename components, or follow the manifest.
+The exporter preserves unrelated files. After staging succeeds, it removes
+only obsolete local/placed STLs named in the previous manifest, validating
+their exact generated paths and refusing linked cleanup targets. The current
+manifest is replaced last; this still is not an all-file atomic transaction.
+The validator rejects extra STLs in `parts` or `assembled` rather than qualifying
+a folder containing old or user-supplied geometry. Keep unrelated STLs elsewhere.
 Never delete a whole user folder to "clean" an export.
 
 Provide a short executable command, output path, units and remaining limits.

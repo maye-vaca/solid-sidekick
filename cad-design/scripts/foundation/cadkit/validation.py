@@ -240,6 +240,9 @@ def check_exports(context, output):
     errors = []
     for entries, meshes, folder in ((manifest["parts"], context.local, "parts"),
                                      (manifest["instances"], context.placed, "assembled")):
+        require({path.name for path in (output / folder).iterdir() if path.suffix.lower() == ".stl"}
+                == {f"{entry['id']}.stl" for entry in entries},
+                f"Unexpected STL file set in {folder}; move unrelated STLs outside generated folders")
         for entry in entries:
             require(entry["stl"] == f"{folder}/{entry['id']}.stl", "Unexpected manifest STL path")
             path = output / entry["stl"]

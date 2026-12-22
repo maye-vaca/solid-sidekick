@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 import re
 import shutil
+import stat
 import uuid
 
 import manifold3d as m
@@ -355,6 +356,30 @@ class Assembly:
                 from .revision import check_publication
                 previous = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
                 check_publication(self.revision, previous, manifest)
+            else:
+                previous = {"parts": [], "instances": []}
+            obsolete = []
+            for folder, entries in (("parts", previous["parts"]), ("assembled", previous["instances"])):
+                for entry in entries:
+                    identifier(entry["id"], "Prior export ID")
+                    name = f"{folder}/{entry['id']}.stl"
+                    if entry["stl"] != name:
+                        raise ValueError("Unexpected prior manifest STL path")
+                    target = output / folder / f"{entry['id']}.stl"
+                    if not (stage / name).exists():
+                        for candidate in (target.parent, target):
+                            try:
+                                info = candidate.lstat()
+                            except FileNotFoundError:
+                                continue
+                            if (stat.S_ISLNK(info.st_mode) or
+                                    getattr(info, "st_file_attributes", 0)
+                                    & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400) or
+                                    candidate == target and
+                                    (not stat.S_ISREG(info.st_mode) or info.st_nlink > 1)):
+                                raise ValueError("Obsolete manifest STL must be a regular file, not a linked path")
+                        if target.exists():
+                            obsolete.append(target)
             (stage / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False), encoding="utf-8")
             published = output / "manifest.json"
             if not published.is_file() or published.read_bytes() != (stage / "manifest.json").read_bytes():
@@ -363,7 +388,12 @@ class Assembly:
             # Generated-name replacements only; unrelated files are preserved.
             for source in sorted(stage.rglob("*")):
                 if source.is_file():
+                    if source.name == "manifest.json" and source.parent == stage:
+                        continue
                     target = output / source.relative_to(stage)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     source.replace(target)
+            for target in obsolete:
+                target.unlink()
+            (stage / "manifest.json").replace(output / "manifest.json")
         return output

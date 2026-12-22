@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -118,6 +119,27 @@ class SharedValidationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "finite"):
                     context.expect_gap("first", "second", expected, tolerance)
 
+    def test_reexport_removes_only_obsolete_manifest_owned_stls(self):
+        assembly = example()
+        assembly.add_part(Part("spare", box(1, 1, 1), "Spare", "Concept", "#ffffff"))
+        with tempfile.TemporaryDirectory() as directory:
+            output = assembly.export(directory)
+            note = output / "assembled" / "notes.txt"
+            note.write_text("User notes", encoding="utf-8")
+            assembly.instances.pop()
+            del assembly.parts["spare"]
+            assembly.export(output)
+            self.assertFalse((output / "assembled" / "top.stl").exists())
+            self.assertFalse((output / "parts" / "spare.stl").exists())
+            self.assertEqual(note.read_text(), "User notes")
+            check_exports(Context(assembly), output)
+            extra = output / "assembled" / "user.stl"
+            extra.write_bytes((output / "assembled" / "base.stl").read_bytes())
+            with self.assertRaisesRegex(ValueError, "Unexpected STL"):
+                check_exports(Context(assembly), output)
+            assembly.export(output)
+            self.assertTrue(extra.exists())
+
     def test_stl_fidelity_accepts_face_reordering_and_cyclic_vertex_starts(self):
         assembly = example()
         with tempfile.TemporaryDirectory() as directory:
@@ -127,6 +149,77 @@ class SharedValidationTests(unittest.TestCase):
             mesh.faces = np.roll(mesh.faces[::-1], 1, axis=1)
             mesh.export(path, file_type="stl_ascii")
             check_exports(Context(assembly), output)
+
+    def test_reexport_does_not_follow_obsolete_manifest_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            assembly = example()
+            output = assembly.export(root / "output")
+            outside = root / "keep.stl"
+            outside.write_text("User content", encoding="utf-8")
+            path = output / "manifest.json"
+            manifest = json.loads(path.read_text())
+            manifest["instances"][1]["stl"] = "../keep.stl"
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            assembly.instances.pop()
+            with self.assertRaisesRegex(ValueError, "manifest STL"):
+                assembly.export(output)
+            self.assertEqual(outside.read_text(), "User content")
+
+    def test_obsolete_linked_stl_is_refused_before_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for kind in ("hardlink", "symlink", "dangling", "directory"):
+                with self.subTest(kind=kind):
+                    assembly = example()
+                    output = assembly.export(root / kind)
+                    manifest = (output / "manifest.json").read_bytes()
+                    target = output / "assembled" / "top.stl"
+                    outside = root / f"{kind}.stl"
+                    outside.write_bytes(target.read_bytes())
+                    if kind == "hardlink":
+                        target.unlink()
+                        os.link(outside, target)
+                    else:
+                        if kind == "directory":
+                            folder = root / "linked-assembled"
+                            target.parent.rename(folder)
+                            link, destination = target.parent, folder
+                        else:
+                            target.unlink()
+                            link, destination = target, outside
+                        try:
+                            link.symlink_to(destination, target_is_directory=kind == "directory")
+                        except OSError as error:
+                            if getattr(error, "winerror", None) == 1314:
+                                self.skipTest("Creating symlinks requires Windows developer mode or privilege")
+                            raise
+                        if kind == "dangling":
+                            outside.unlink()
+                    assembly.instances.pop()
+                    with self.assertRaisesRegex(ValueError, "not a linked path"):
+                        assembly.export(output)
+                    self.assertEqual((output / "manifest.json").read_bytes(), manifest)
+                    self.assertTrue(target.is_symlink() if kind in ("symlink", "dangling") else target.is_file())
+                    if kind != "dangling":
+                        self.assertTrue(outside.is_file())
+
+    def test_failed_publication_does_not_publish_new_manifest_or_remove_old_stls(self):
+        with tempfile.TemporaryDirectory() as directory:
+            assembly = example()
+            output = assembly.export(directory)
+            manifest = (output / "manifest.json").read_bytes()
+            assembly.instances.pop()
+            original = Path.replace
+            def locked_viewer(source, target):
+                if source.name == "viewer.html":
+                    raise PermissionError("Viewer is locked")
+                return original(source, target)
+            with patch.object(Path, "replace", locked_viewer):
+                with self.assertRaisesRegex(PermissionError, "locked"):
+                    assembly.export(output)
+            self.assertEqual((output / "manifest.json").read_bytes(), manifest)
+            self.assertTrue((output / "assembled" / "top.stl").is_file())
 
     def test_lightweight_viewer_checks_framing_and_metadata_with_and_without_regions(self):
         for regions in ((), (VisualRegion("finish", "Finish", "#ffffff", (0,)),)):

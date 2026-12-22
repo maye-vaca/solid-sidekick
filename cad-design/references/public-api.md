@@ -781,7 +781,9 @@ the schema, migration, snapshot/restore and validated-handoff commands.
 `a.export(output)` returns the resolved output Path: `parts` and `assembled`
 ASCII STLs in mm, shared-instance `assembly.glb` in metres, offline `viewer.html`,
 `manifest.json`. Z-up is preserved. These are meshes, not STEP/B-rep.
-STL has no units; import as mm. Use new output after part removals/renames.
+STL has no units; import as mm. Re-export removes obsolete manifest-owned
+local/placed STLs, not unrelated files; keep unrelated STLs outside those folders.
+Use separate output folders to preserve revision history.
 GLB precision is checked before any export files are created by simulating
 metre/float32 positions, then the actual staged GLB is independently reloaded
 and checked before publication. Keep local part geometry near its origin and

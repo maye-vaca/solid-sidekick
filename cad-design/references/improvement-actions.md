@@ -298,6 +298,11 @@ checks bind packed geometry, framing and metadata, not just component names.
 The starter passage probe covers the required bore radius and height, so
 volume-compensating widening cannot hide a restricted section.
 
+Re-export removes only obsolete previous-manifest-owned STLs, refuses linked
+cleanup targets, preserves unrelated files and publishes the manifest last.
+Unexpected STL membership fails validation. Multi-file publication remains
+nontransactional; separate output folders preserve revision history.
+
 These checks do not prove arbitrary connected-shell self-intersection freedom
 or physical fabrication fit.
 
