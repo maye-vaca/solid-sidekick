@@ -1,4 +1,12 @@
-# Public API: read this first
+# Public API: complete contracts
+
+For a bounded phase/API entry, run
+`python "<skill>\scripts\lookup.py" --list`, then an exact topic key.
+Each card includes datum/units, constraints, a tiny composition and check
+pointers; signatures come from canonical source without importing CAD packages.
+`TOPIC --contract --page N` exposes every line of its full section explicitly,
+in pages bounded by both 120 lines and 5,000 emitted characters.
+Other helpers remain indexed below; cards never waive required safeguards.
 
 Use the existing project Python. Resolve the skill folder once. Scaffold only
 into a new destination:
@@ -25,7 +33,7 @@ python -m cadkit fit record .\trial.json --output .\output
 ```
 
 `python -m cadkit fit list` reads the persistent per-design log, including
-historical trials. See [trial JSON and boundaries](../templates/README.md#local-physical-fit-trial-log).
+historical trials. See [trial JSON and boundaries](../templates/PROJECT_GUIDE.md#local-physical-fit-trial-log).
 The gitignored `.cadkit-local\fit-trials` directory is outside generated output,
 not shared toolkit data. Back it up with the design. Hash consistency is not
 physical-fit verification, geometry qualification or authenticated provenance.

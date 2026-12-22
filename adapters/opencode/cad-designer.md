@@ -50,9 +50,15 @@ Respect actual missing-dependency findings and normal setup approvals.
 
 ## Keep reference reads bounded
 
-Use the router to select only the references needed for the current phase.
-For each reference read, supply an explicit offset and a limit of at most
-120 lines. Search headings first and read the matching section, paging only
+Use the router to select the current phase, then the installed stdlib lookup:
+`python "{{SKILL_PROJECT_PATH}}/scripts/lookup.py" --list` from the project root.
+Use one exact topic (`initial-model`, `revision`, `recovery`, `assembly`,
+`checks` or a listed helper), not a whole README/API/implementation read.
+This works before scaffold/CAD setup; do not install packages for lookup.
+Cards and explicit `TOPIC --contract --page N` pages each enforce <=120 lines
+AND 5,000 emitted characters. Complete contracts remain available explicitly.
+For other reference reads, supply an explicit offset and at most 120 lines,
+also keeping emitted text <=5,000 characters. Search headings first and read the matching section, paging only
 when the next step requires it. Do not load or repeatedly reread the entire
 [public API]({{SKILL_PATH}}/references/public-api.md), all references, or
 implementation files for orientation. The existing project starter is the

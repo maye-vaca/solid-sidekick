@@ -27,7 +27,7 @@ def create_project(destination):
         "constraints-cpython-3.12.10-windows-arm64.txt",
     )] + [
         templates / name for name in ("model.py", "design_brief.json", "test_model.py",
-                                     "checks.py", "validate.py", "README.md", "drawing-settings.json",
+                                     "checks.py", "validate.py", "README.md", "PROJECT_GUIDE.md", "drawing-settings.json",
                                      "serve_review.py", ".gitignore")
     ]
     for source in required:

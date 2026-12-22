@@ -71,8 +71,10 @@ environment. Model location and CAD execution location are independent.
 Follow [host capabilities](host-capabilities.md) before execution;
 Read [the operating model and required prototype policy](operating-model.md) before modeling or resuming; it defines data boundaries and proportionate evidence.
 
-**Read [the public API](public-api.md) before modeling.** It contains
-the working commands and callable forms. Other references are on-demand:
+**Use the [bounded phase/API entry](lookup-cards.md) before modeling.**
+Run `python "<skill>\scripts\lookup.py" --list`, then one exact topic.
+The [complete public API](public-api.md) remains authoritative; explicit
+`TOPIC --contract --page N` exposes every line of the relevant section. Other references are on-demand:
 [intake/revisions](design-workflow.md),
 [mechanical idioms](mechanical-idioms.md), [physical-language examples](physical-language-examples.md),
 [environment details](toolkit-guide.md),

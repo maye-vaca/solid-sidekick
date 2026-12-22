@@ -211,7 +211,7 @@ class PackageTests(unittest.TestCase):
             self.assertIn("No packages installed", result.stdout)
             self.assertFalse((project / "output").exists())
             expected = {
-                "README.md", "requirements.txt", "dependency-baselines.json", "model.py",
+                "README.md", "PROJECT_GUIDE.md", "requirements.txt", "dependency-baselines.json", "model.py",
                 "constraints-cpython-3.12.10-windows-arm64.txt",
                 "design_brief.json", "test_model.py",
                 "cadkit/__init__.py", "cadkit/assembly.py", "cadkit/geometry.py", "cadkit/viewer.py",
