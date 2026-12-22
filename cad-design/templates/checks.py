@@ -4,6 +4,7 @@ import math
 import json
 from pathlib import Path
 import manifold3d as m
+from cadkit.validation import boolean_volume
 
 
 def check(context):
@@ -22,8 +23,9 @@ def check(context):
     for index, (x, y) in enumerate(centers, 1):
         context.expect_bounds(f"standoff_{index}", [[x-radius, y-radius, t], [x+radius, y+radius, top]])
         for name, bottom, height in (("base", 0, t), ("top", top, t), (f"standoff_{index}", t, gap)):
-            probe = m.Manifold.cylinder(height, bore/4, circular_segments=16).translate((x, y, bottom))
-            context.require((context.solids[name] ^ probe).volume() < 1e-6, f"{name}: blocked through-hole")
+            probe = m.Manifold.cylinder(height, bore/2-1e-4, circular_segments=96).translate((x, y, bottom))
+            context.require(boolean_volume(context.solids[name] ^ probe, f"{name} through-hole") < 1e-6,
+                            f"{name}: blocked through-hole")
     area = 96*math.sin(2*math.pi/96)/2
     context.require(abs(context.local["plate"].volume-(w*d-4*area*(bore/2)**2)*t) < 1e-5,
                     "Plate/hole dimensions changed")

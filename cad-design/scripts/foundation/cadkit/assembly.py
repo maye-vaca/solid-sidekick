@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 import re
 import shutil
+import stat
 import uuid
 
 import manifold3d as m
@@ -39,6 +40,44 @@ def unit_scale(units):
     return 1.0 if units == "mm" else 25.4
 
 
+def validate_shells(solid):
+    """Reject crossing/incorrectly nested boundary shells, retaining cavities and islands."""
+    shells = solid.decompose()
+    if len(shells) < 2:
+        return
+    volumes = [shell.volume() for shell in shells]
+    if not all(math.isfinite(volume) and volume != 0 for volume in volumes):
+        raise ValueError("Invalid boundary shell volume")
+    bodies = []
+    for shell, volume in zip(shells, volumes):
+        if volume < 0:
+            mesh = shell.to_mesh64()
+            shell = m.Manifold(m.Mesh64(np.array(mesh.vert_properties),
+                                        np.ascontiguousarray(mesh.tri_verts[:, ::-1])))
+        bodies.append(shell)
+    containers = [0] * len(bodies)
+    for i, first in enumerate(bodies):
+        for j in range(i + 1, len(bodies)):
+            second = bodies[j]
+            a, b = np.array(first.bounding_box()).reshape(2, 3), np.array(second.bounding_box()).reshape(2, 3)
+            if np.any(np.minimum(a[1], b[1]) <= np.maximum(a[0], b[0])):
+                continue
+            small, large = sorted((i, j), key=lambda k: abs(volumes[k]))
+            overlap = first ^ second
+            value = overlap.volume()
+            tolerance = max(1e-12, abs(volumes[small]) * 1e-9)
+            if overlap.status() != m.Error.NoError or not math.isfinite(value) or value < -tolerance:
+                raise ValueError("Invalid boundary shell intersection")
+            if value <= tolerance:
+                continue
+            if (abs(value - abs(volumes[small])) > tolerance or
+                    abs(volumes[large]) - abs(volumes[small]) <= tolerance):
+                raise ValueError("Intersecting boundary shells; use a Boolean union, not concatenated meshes")
+            containers[small] += 1
+    if any((volume > 0) != (depth % 2 == 0) for volume, depth in zip(volumes, containers)):
+        raise ValueError("Incorrectly nested boundary shells; cavity/island orientations must alternate")
+
+
 def solid_mesh(solid):
     if solid.status() != m.Error.NoError or not math.isfinite(solid.volume()) or solid.volume() <= 0:
         raise ValueError(f"Invalid or empty Manifold solid: {solid.status()}")
@@ -46,6 +85,7 @@ def solid_mesh(solid):
     mesh = trimesh.Trimesh(vertices=raw.vert_properties[:, :3], faces=raw.tri_verts, process=False)
     if not np.isfinite(mesh.vertices).all() or not mesh.is_watertight or not mesh.is_volume:
         raise ValueError("Component must have finite, watertight, consistently oriented geometry")
+    validate_shells(solid)
     return mesh
 
 
@@ -177,7 +217,8 @@ class Assembly:
             instance = by_id[key]
             solid = self.parts[instance.part_id].solid
             solids.append(solid.transform(instance.placement.matrix()[:3].tolist()))
-        return (solids[0] ^ solids[1]).volume()
+        from .validation import boolean_volume
+        return boolean_volume(solids[0] ^ solids[1], f"Interference {first_id}/{second_id}")
 
     def viewer_scene(self):
         """Return a versioned mm/Z-up scene with placed geometry and source identity."""
@@ -315,6 +356,30 @@ class Assembly:
                 from .revision import check_publication
                 previous = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
                 check_publication(self.revision, previous, manifest)
+            else:
+                previous = {"parts": [], "instances": []}
+            obsolete = []
+            for folder, entries in (("parts", previous["parts"]), ("assembled", previous["instances"])):
+                for entry in entries:
+                    identifier(entry["id"], "Prior export ID")
+                    name = f"{folder}/{entry['id']}.stl"
+                    if entry["stl"] != name:
+                        raise ValueError("Unexpected prior manifest STL path")
+                    target = output / folder / f"{entry['id']}.stl"
+                    if not (stage / name).exists():
+                        for candidate in (target.parent, target):
+                            try:
+                                info = candidate.lstat()
+                            except FileNotFoundError:
+                                continue
+                            if (stat.S_ISLNK(info.st_mode) or
+                                    getattr(info, "st_file_attributes", 0)
+                                    & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400) or
+                                    candidate == target and
+                                    (not stat.S_ISREG(info.st_mode) or info.st_nlink > 1)):
+                                raise ValueError("Obsolete manifest STL must be a regular file, not a linked path")
+                        if target.exists():
+                            obsolete.append(target)
             (stage / "manifest.json").write_text(json.dumps(manifest, indent=2, allow_nan=False), encoding="utf-8")
             published = output / "manifest.json"
             if not published.is_file() or published.read_bytes() != (stage / "manifest.json").read_bytes():
@@ -323,7 +388,12 @@ class Assembly:
             # Generated-name replacements only; unrelated files are preserved.
             for source in sorted(stage.rglob("*")):
                 if source.is_file():
+                    if source.name == "manifest.json" and source.parent == stage:
+                        continue
                     target = output / source.relative_to(stage)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     source.replace(target)
+            for target in obsolete:
+                target.unlink()
+            (stage / "manifest.json").replace(output / "manifest.json")
         return output

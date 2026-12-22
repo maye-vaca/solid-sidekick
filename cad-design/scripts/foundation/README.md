@@ -54,10 +54,11 @@ and documented, not silently rotated.
 
 Each export is built in a temporary directory before publishing generated files.
 A write/permission failure during publication is reported, but publication is
-not transactional. Rerunning replaces same-named generated files. Unrelated
-files and STLs from formerly named components are not deleted: use a fresh output
-folder after renaming/removing components, or follow manifest.json for the
-current file set rather than scanning an old directory.
+not transactional. Rerunning replaces same-named generated files and removes
+obsolete local/placed STLs owned by the previous manifest, after validating
+cleanup paths. Unrelated files are preserved. Keep unrelated STLs outside
+`parts`/`assembled`; the shared checker rejects unexpected STL membership.
+Use separate output folders when preserving revision history.
 
 ## Build your own assembly
 
@@ -92,7 +93,8 @@ definition updates all its instances.
   solver, material strength solver or automatic fabrication planning is included.
 
 The toolkit checks positive solid volume, finite coordinates, watertightness and
-winding before export. It does not certify fit, strength, impact resistance,
+winding and boundary-shell crossing/nesting before export. It does not prove
+arbitrary connected-shell self-intersection freedom or certify fit, strength, impact resistance,
 safe mechanisms, tolerances or suitability for manufacture. Overlap checks
 are explicit and pair-specific, not automatic whole-assembly validation.
 It creates mesh models, **not exact STEP/B-rep CAD solids**.

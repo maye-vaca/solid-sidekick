@@ -284,6 +284,33 @@ silently rebasing it, changing dimensions or delivering a missing format.
 Early-failure and deliberately damaged-serializer tests preserve prior files;
 large assembly placement with locally modeled detail remains supported.
 
+### Geometry, assembly and export hardening
+
+The shared runtime now rejects crossing or incorrectly nested boundary shells,
+while retaining disconnected bodies, cavities and islands. Boolean checks reject
+invalid/nonfinite volumes and measure bounded signed roundoff by magnitude.
+Static and construction interference checks use a recorded 1e-6 mm^3 allowance;
+gap checks reject penetration before measuring distance.
+
+Reloaded STLs must preserve oriented source triangles, allowing face reordering
+and cyclic vertex starts but not arbitrary retessellation. Lightweight viewer
+checks bind packed geometry, framing and metadata, not just component names.
+The starter passage probe covers the required bore radius and height, so
+volume-compensating widening cannot hide a restricted section.
+
+Re-export removes only obsolete previous-manifest-owned STLs, refuses linked
+cleanup targets, preserves unrelated files and publishes the manifest last.
+Unexpected STL membership fails validation. Multi-file publication remains
+nontransactional; separate output folders preserve revision history.
+
+Construction poses use `Map` membership for legal IDs such as `constructor`.
+An unrecorded browser page samples introduction visibility, finite pose data,
+plan translations and shader depth before recording; the samples are saved
+with the presentation. The already-shared depth range includes the declared
+motion extent. These checks do not prove pixel-level visibility of tiny parts,
+arbitrary connected-shell self-intersection freedom, nonlinear insertion paths
+or physical fabrication fit.
+
 The tangent-hole observation does not justify a general tangency prohibition.
 Redundant contained same-depth cuts and an internally tangent stepped bore
 pass normal export/reload regressions. Adjacent externally tangent through

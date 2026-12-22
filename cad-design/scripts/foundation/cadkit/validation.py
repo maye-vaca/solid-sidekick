@@ -19,9 +19,20 @@ from .preview import utc_now, wait_for_ack, write_json
 from .timing import stage
 
 
+INTERFERENCE_TOLERANCE_MM3 = 1e-6
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def boolean_volume(solid, label):
+    value = float(solid.volume())
+    require(solid.status() == m.Error.NoError and np.isfinite(value) and value >= -1e-9,
+            f"{label}: invalid Boolean volume {value} mm^3")
+    # Keep bounded signed roundoff in the measured error rather than allowing cancellation.
+    return abs(value)
 
 
 def preflight_browser(executable):
@@ -47,6 +58,8 @@ def mesh_solid(mesh):
         np.array(mesh.faces, dtype=np.uint64, order="C", copy=True),
     ))
     require(solid.status() == m.Error.NoError, f"Reloaded mesh is invalid: {solid.status()}")
+    from .assembly import validate_shells
+    validate_shells(solid)
     return solid
 
 
@@ -68,7 +81,11 @@ class Context:
                 f"{name}: required bounds do not match")
 
     def expect_gap(self, first, second, expected, tolerance=.0002):
-        require(expected >= 0 and tolerance > 0, "Gap and tolerance must be nonnegative/positive")
+        require(np.isfinite(expected) and np.isfinite(tolerance) and expected >= 0 and tolerance > 0,
+                "Gap and tolerance must be finite and nonnegative/positive")
+        volume = boolean_volume(self.solids[first] ^ self.solids[second], "Gap interference")
+        require(volume <= INTERFERENCE_TOLERANCE_MM3,
+                f"{first}/{second}: interference {volume} mm^3; distance alone cannot prove clearance")
         # A cap above the expected gap distinguishes actual distance from a capped result.
         actual = self.solids[first].min_gap(self.solids[second], max(1, expected+1))
         require(abs(actual-expected) <= tolerance,
@@ -77,26 +94,42 @@ class Context:
 
     def check_interferences(self, allowed=()):
         allowed = {frozenset(pair) for pair in allowed}
-        pairs, intersections, overlaps = 0, 0, []
+        pairs, intersections, overlaps, residuals = 0, 0, [], []
         for first, second in combinations(self.placed, 2):
             pairs += 1
             a, b = self.placed[first].bounds, self.placed[second].bounds
-            if np.all(np.minimum(a[1], b[1])-np.maximum(a[0], b[0]) > 1e-7):
+            if np.all(np.minimum(a[1], b[1])-np.maximum(a[0], b[0]) > 0):
                 intersections += 1
-                volume = float((self.solids[first] ^ self.solids[second]).volume())
-                if volume > .01:
-                    overlaps.append({"first": first, "second": second, "volume_mm3": volume})
+                volume = boolean_volume(self.solids[first] ^ self.solids[second],
+                                        f"Interference {first}/{second}")
+                record = {"first": first, "second": second, "volume_mm3": volume}
+                if volume > INTERFERENCE_TOLERANCE_MM3:
+                    overlaps.append(record)
                     require(frozenset((first, second)) in allowed,
                             f"Unexpected interference: {first}/{second}: {volume} mm^3")
+                elif volume > 0:
+                    residuals.append(record)
         return {"pairs": pairs, "boolean_checks": intersections, "documented_overlaps": overlaps,
+                "numerical_residuals": residuals, "volume_tolerance_mm3": INTERFERENCE_TOLERANCE_MM3,
                 "note": "Zero overlap does not establish clearance or physical fit."}
 
 
 def compare_solid(actual, expected, label):
     tolerance = max(.02, expected.volume()*1e-5)
-    difference = (actual-expected).volume()+(expected-actual).volume()
+    differences = [boolean_volume(actual-expected, label + " difference"),
+                   boolean_volume(expected-actual, label + " difference")]
+    difference = sum(differences)
     require(difference <= tolerance, f"{label}: exported solid changed by {difference} mm^3")
     return float(difference)
+
+
+def stl_triangles(mesh):
+    """Canonical oriented triangles, independent of face order and cyclic vertex start."""
+    triangles = mesh.triangles
+    first = np.lexsort((triangles[:, :, 2], triangles[:, :, 1], triangles[:, :, 0]), axis=1)[:, 0]
+    rows = triangles[np.arange(len(triangles))[:, None],
+                     (first[:, None] + np.arange(3)) % 3].reshape(-1, 9)
+    return rows[np.lexsort(rows[:, ::-1].T)]
 
 
 def check_glb_geometry(actual, expected, label):
@@ -207,6 +240,9 @@ def check_exports(context, output):
     errors = []
     for entries, meshes, folder in ((manifest["parts"], context.local, "parts"),
                                      (manifest["instances"], context.placed, "assembled")):
+        require({path.name for path in (output / folder).iterdir() if path.suffix.lower() == ".stl"}
+                == {f"{entry['id']}.stl" for entry in entries},
+                f"Unexpected STL file set in {folder}; move unrelated STLs outside generated folders")
         for entry in entries:
             require(entry["stl"] == f"{folder}/{entry['id']}.stl", "Unexpected manifest STL path")
             path = output / entry["stl"]
@@ -222,6 +258,9 @@ def check_exports(context, output):
             require(np.allclose(mesh.bounds, entry["bounds_mm"], atol=.0002, rtol=0),
                     f"{entry['id']}: stale manifest bounds")
             errors.append(compare_solid(mesh_solid(mesh), mesh_solid(meshes[entry["id"]]), entry["id"]))
+            require(len(mesh.faces) == len(meshes[entry["id"]].faces) and
+                    np.allclose(stl_triangles(mesh), stl_triangles(meshes[entry["id"]]), atol=.0002, rtol=0),
+                    f"{entry['id']}: STL triangle geometry changed; aggregate volume is insufficient")
             if folder == "parts" and assembly.parts[entry["id"]].visual_regions:
                 require(np.allclose(mesh.triangles, meshes[entry["id"]].triangles, atol=.0002, rtol=0),
                         f"{entry['id']}: STL triangle order no longer binds visual regions")
@@ -261,20 +300,33 @@ def check_exports(context, output):
     require(viewer["units"] == "mm" and viewer["coordinateSystem"] == assembly.coordinate_system,
             "Viewer units/axes mismatch")
     require(viewer["assumptions"] == assembly.assumptions, "Viewer dropped uncertainty")
+    from .viewer import viewer_data
+    title = assembly.name
     if any(part.visual_regions for part in assembly.parts.values()):
         from .regions import render_surfaces
-        from .viewer import viewer_data
         components, metadata, sources = render_surfaces(list(context.placed.items()), manifest)
-        expected = viewer_data(components)["parts"]
-        require(len(viewer["parts"]) == len(expected), "Wrong finish surface count")
-        for record, wanted in zip(viewer["parts"], expected):
+        expected = viewer_data(components)
+        title += f" / {len(assembly.instances)} physical instances; finish surfaces are not parts"
+        require(len(viewer["parts"]) == len(expected["parts"]), "Wrong finish surface count")
+        for record, wanted in zip(viewer["parts"], expected["parts"]):
             key = wanted["name"]
             require(all(record.get(k) == wanted[k] for k in ("name", "vertices", "triangles", "bounds")) and
                     all(record.get(k) == metadata[key][k] for k in ("color", "material", "notes")) and
                     all(record.get(k) == sources[key][k] for k in ("part_id", "physical_instance_id", "region_id")),
                     "Wrong viewer region geometry, finish or physical mapping")
     else:
-        require({part["name"] for part in viewer["parts"]} == set(context.placed), "Wrong viewer components")
+        expected = viewer_data(list(context.placed.items()))
+        require(len(viewer["parts"]) == len(expected["parts"]), "Wrong viewer geometry component count")
+        for record, wanted in zip(viewer["parts"], expected["parts"]):
+            require(all(record.get(key) == wanted[key] for key in ("name", "vertices", "triangles", "bounds")),
+                    "Wrong viewer geometry")
+            part = assembly.parts[by_id[wanted["name"]].part_id]
+            require(record.get("color") == part.color and record.get("material") == part.material and
+                    record.get("notes") == f"{part.name}. {part.notes}".strip(), "Wrong viewer metadata")
+    require(all(viewer.get(key) == expected[key] for key in ("extent", "bounds")),
+            "Wrong viewer geometry framing")
+    require(viewer.get("title") == title and viewer.get("explicitMetadata") is True,
+            "Wrong viewer metadata")
     return {"stls_reloaded": len(errors), "glb_instances": len(context.placed),
             "shared_geometries": len(context.local), "max_solid_difference_mm3": max(errors),
             "glb": glb, "revision": revision, "manifest_sha256": sha256(output / "manifest.json")}

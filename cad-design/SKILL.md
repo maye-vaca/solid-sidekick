@@ -55,3 +55,7 @@ implementation only when debugging an API failure.
 - Preview is not validated or approved. Verify actual exports and handoff, report
   exported/checked/displayed/pending/applied separately. Packet loading only
   stages pending geometry: **only the user chooses Apply**. No auto-Apply.
+- In-memory solids are not exported files. After part removals/renames, use a
+  new output directory unless obsolete manifest-owned STL cleanup is verified.
+  Any cleanup must leave unrelated files intact and preserve prior revisions;
+  never recursively clean user work.

@@ -346,9 +346,10 @@ Unresolved dimension assumptions appear in the viewer and manifest. Mesh
 validity does not establish strength, printability, fits or fabrication approval.
 Hardware and materials in this demonstration are illustrative.
 
-After renaming/removing components, export to a new output directory to avoid
-confusing stale STLs with current parts. Unrelated files are not cleaned up by
-the exporter. Export publication is not transactional if a write fails.
+Re-export removes obsolete local/placed STLs owned by the previous manifest,
+not unrelated files. Keep unrelated STLs outside `parts`/`assembled`; unexpected
+STLs fail validation. Use new output folders to preserve prior revisions.
+Export publication is not transactional if a write fails.
 
 To view existing STLs separately, with the same environment:
 

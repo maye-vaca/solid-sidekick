@@ -20,7 +20,7 @@ from .incremental import qualified_baseline, source_binding, writer
 from .revision import canonical, identifier, make_snapshot, sha256, text
 from .review import read_packet
 from .scene import script_json
-from .validation import mesh_solid, require
+from .validation import INTERFERENCE_TOLERANCE_MM3, boolean_volume, mesh_solid, require
 from .viewer import HTML
 
 
@@ -100,7 +100,7 @@ def check_steps(plan, solids):
     poses, records = {}, []
     for step in plan["steps"]:
         moving, start, end = set(step["moving"]), step["from_mm"], step["to_mm"]
-        sweep_pairs = 0
+        sweep_pairs, max_overlap = 0, 0
         for name in moving:
             require(name not in poses or poses[name] == start,
                     f"{step['id']}: {name} start does not match its preceding pose")
@@ -113,17 +113,22 @@ def check_steps(plan, solids):
                 if fixed not in moving:
                     if start != end:
                         sweep_pairs += 1
-                    volume = float((sweep ^ solids[fixed].translate(offset)).volume())
-                    require(volume <= .01,
+                    volume = boolean_volume(sweep ^ solids[fixed].translate(offset),
+                                            f"{step['id']} sweep {name}/{fixed}")
+                    max_overlap = max(max_overlap, volume)
+                    require(volume <= INTERFERENCE_TOLERANCE_MM3,
                             f"{step['id']}: blocked assembly access {name}/{fixed}: {volume} mm^3")
         poses.update({name: end for name in moving})
         for first, second in combinations(sorted(poses), 2):
-            volume = float((solids[first].translate(poses[first]) ^
-                            solids[second].translate(poses[second])).volume())
-            require(volume <= .01,
+            volume = boolean_volume(solids[first].translate(poses[first]) ^
+                                    solids[second].translate(poses[second]),
+                                    f"{step['id']} pose {first}/{second}")
+            max_overlap = max(max_overlap, volume)
+            require(volume <= INTERFERENCE_TOLERANCE_MM3,
                     f"{step['id']}: assembly pose interference {first}/{second}: {volume} mm^3")
         records.append({"id": step["id"], "check": "static placement" if start == end else
                         "conservative straight-translation sweep", "sweep_pairs": sweep_pairs,
+                        "max_overlap_mm3": max_overlap, "volume_tolerance_mm3": INTERFERENCE_TOLERANCE_MM3,
                         "status": "passed"})
     require(set(poses) == set(solids) and all(offset == [0, 0, 0] for offset in poses.values()),
             "Assembly sequence must introduce every instance and end at the checked final pose")
@@ -174,29 +179,39 @@ const originalVertices=parts.map(p=>{
 document.getElementById("construction-title").textContent=assemblyPlan.title+
 " | "+assemblyPlan.revision.id+" | Prototype; no physical approval";
 let started=null,finished=false;
-function animate(now){
- const elapsed=Math.max(0,(now-started)/1000),index=Math.min(Math.floor(elapsed/4),assemblyPlan.steps.length-1);
- const step=assemblyPlan.steps[index],progress=Math.min(1,(elapsed-index*4)/4),positions={};
+function renderAt(elapsed){
+ const index=Math.min(Math.floor(elapsed/4),assemblyPlan.steps.length-1);
+ const step=assemblyPlan.steps[index],progress=Math.min(1,(elapsed-index*4)/4),positions=new Map();
  for(let i=0;i<index;i++)for(const name of assemblyPlan.steps[i].moving)
-   positions[name]=assemblyPlan.steps[i].to_mm;
- for(const name of step.moving)positions[name]=step.from_mm.map((v,a)=>v+
-   (step.to_mm[a]-v)*progress);
+   positions.set(name,assemblyPlan.steps[i].to_mm);
+ for(const name of step.moving)positions.set(name,step.from_mm.map((v,a)=>v+
+   (step.to_mm[a]-v)*progress));
  for(let i=0;i<parts.length;i++){
-   const p=parts[i],offset=positions[p.physical_instance_id||p.name];p.visible=!!offset;
+   const p=parts[i],offset=positions.get(p.physical_instance_id||p.name);p.visible=!!offset;
    if(offset){const v=originalVertices[i].slice();
      for(let j=0;j<v.length;j+=6)for(let a=0;a<3;a++)v[j+a]+=offset[a]/model.scale_mm;
+     if(!v.every(Number.isFinite))throw Error("Nonfinite assembly pose: "+p.name);
+     p.poseVertices=v;
      gl.bindBuffer(gl.ARRAY_BUFFER,p.buffer);gl.bufferData(gl.ARRAY_BUFFER,v,gl.STATIC_DRAW);
+     if(gl.getError()!==gl.NO_ERROR)throw Error("Could not upload assembly pose: "+p.name);
    }
  }
  document.getElementById("construction-caption").textContent=step.title+": "+step.instruction+
  (step.from_mm.every((v,i)=>v===step.to_mm[i])?" [Static placement; insertion not checked]":"");
  draw();
+}
+function animate(now){
+ const elapsed=Math.max(0,(now-started)/1000);renderAt(elapsed);
  if(elapsed<assemblyPlan.steps.length*4)requestAnimationFrame(animate);else finished=true;
 }
 window.cadConstructionPresentation={start:()=>{
  if(started!==null)throw Error("Presentation already started");
  document.getElementById("construction-play").hidden=true;
  started=performance.now();requestAnimationFrame(animate);
+},seek:seconds=>{
+ if(started!==null||!Number.isFinite(seconds)||seconds<0||seconds>assemblyPlan.steps.length*4)
+   throw Error("Seek requires an unstarted presentation and an in-range finite time");
+ renderAt(seconds);
 },getState:()=>({started:started!==null,finished,revision:assemblyPlan.revision})};
 document.getElementById("construction-play").onclick=()=>cadConstructionPresentation.start();
 for(const p of parts)p.visible=false;
@@ -220,6 +235,53 @@ def storyboard(scene, plan):
         (np.array(scene["bounds_mm"][1])+offsets.max(axis=0)).tolist()])
     extra = PRESENTATION.replace("__PLAN__", script_json(display))
     return HTML.replace("__MODEL__", script_json(model)).replace("</body>", extra + "</body>")
+
+
+def check_presentation(page, plan):
+    """Sample actual uploaded pose data and shader depth at each step's start/middle/end."""
+    records, previous = [], {}
+    for index, step in enumerate(plan["steps"]):
+        samples = (0, .5, .999999, 1) if index == len(plan["steps"]) - 1 else (0, .5, .999999)
+        for progress in samples:
+            elapsed = index * 4 + progress * 4
+            expected = dict(previous)
+            for name in step["moving"]:
+                expected[name] = (np.array(step["from_mm"]) +
+                                  (np.array(step["to_mm"]) - step["from_mm"]) * progress).tolist()
+            result = page.evaluate("""({elapsed,expected})=>{
+              cadConstructionPresentation.seek(elapsed);
+              const poses=new Map(expected),depthRange=gl.getUniform(program,uniforms.depthRange);
+              const records=parts.map((p,i)=>{
+                const id=p.physical_instance_id||p.name,offset=poses.get(id),v=p.poseVertices;
+                let finite=true,geometry=true,maxDepth=0;
+                if(p.visible){
+                  finite=!!v&&v.every(Number.isFinite);
+                  geometry=finite&&!!offset;
+                  if(geometry)for(let j=0;j<v.length;j+=6){
+                    for(let a=0;a<3;a++)
+                      if(Math.abs(v[j+a]-Math.fround(originalVertices[i][j+a]+offset[a]/model.scale_mm))>1e-7)
+                        geometry=false;
+                    const q=[0,1,2].map(a=>v[j+a]-center[a]);
+                    const depth=(q[0]*Math.sin(yaw)+q[1]*Math.cos(yaw))*Math.cos(pitch)+q[2]*Math.sin(pitch);
+                    maxDepth=Math.max(maxDepth,Math.abs(depth/depthRange));
+                  }
+                }
+                return {id,surface:p.name,visible:p.visible,expected:poses.has(id),finite,geometry,
+                        max_depth:maxDepth};
+              });
+              return {parts:records,error:!document.getElementById('error').hidden};
+            }""", {"elapsed": elapsed, "expected": list(expected.items())})
+            require(not result["error"] and all(
+                item["visible"] == item["expected"] and item["finite"] and item["geometry"]
+                and np.isfinite(item["max_depth"]) and item["max_depth"] <= 1
+                for item in result["parts"]), f"Invalid assembly presentation at {elapsed}s: {result}")
+            require({item["id"] for item in result["parts"] if item["visible"]} == set(expected),
+                    f"Missing assembly presentation members at {elapsed}s")
+            records.append({"seconds": elapsed, "parts": result["parts"]})
+        previous.update({name: step["to_mm"] for name in step["moving"]})
+    page.evaluate("cadConstructionPresentation.seek(0)")
+    return {"status": "passed", "samples": records,
+            "limit": "Sampled pose coordinates, introduction visibility and depth clipping; not pixel-level visibility"}
 
 
 def item_dimensions(item, brief):
@@ -285,20 +347,33 @@ def generate(project, plan_path, output, *, geometry=None, browser=None):
                     app = pw.chromium.launch(executable_path=str(browser), headless=True,
                                             args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
                     errors, remote = [], []
+                    def observe(page):
+                        page.on("pageerror", lambda error: errors.append(str(error)))
+                        page.on("request", lambda request: remote.append(request.url)
+                                if request.url.startswith(("http:", "https:")) else None)
                     try:
+                        probe = app.new_page(viewport={"width": 1280, "height": 720})
+                        observe(probe)
+                        probe.goto((stage / "assembly.html").as_uri())
+                        presentation = check_presentation(probe, plan)
+                        require(not errors and not remote,
+                                f"Assembly presentation failed: {errors}, {remote}")
+                        probe.close()
+                        (stage / "presentation-checks.json").write_text(
+                            json.dumps(presentation, indent=2, allow_nan=False), encoding="utf-8")
                         context = app.new_context(viewport={"width": 1280, "height": 720},
                                                   record_video_dir=str(stage / "recording"),
                                                   record_video_size={"width": 1280, "height": 720})
                         page = context.new_page()
-                        page.on("pageerror", lambda error: errors.append(str(error)))
-                        page.on("request", lambda request: remote.append(request.url)
-                                if request.url.startswith(("http:", "https:")) else None)
+                        observe(page)
                         page.goto((stage / "assembly.html").as_uri())
                         page.evaluate("cadConstructionPresentation.start()")
                         page.wait_for_function("cadConstructionPresentation.getState().finished || "
                                                "!document.getElementById('error').hidden",
                                                timeout=len(plan["steps"])*4000+30000)
-                        require(not errors and not remote, f"Assembly recording failed: {errors}, {remote}")
+                        require(not errors and not remote and page.evaluate(
+                            "cadConstructionPresentation.getState().finished && document.getElementById('error').hidden"),
+                            f"Assembly recording failed or did not finish: {errors}, {remote}")
                         page.screenshot(path=str(stage / "assembly-final.png"))
                         context.close()
                         page.video.save_as(str(stage / "assembly.webm"))

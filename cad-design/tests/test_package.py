@@ -24,6 +24,34 @@ def digest(path):
 
 
 class PackageTests(unittest.TestCase):
+    def test_starter_checks_reject_volume_compensated_bore_restriction(self):
+        import importlib.util
+        import math
+        sys.path.insert(0, str(ROOT / "scripts" / "foundation"))
+        from cadkit import Part
+        from cadkit.geometry import cylinder
+        from cadkit.validation import Context
+
+        with tempfile.TemporaryDirectory() as directory:
+            project = new_project.create_project(Path(directory) / "project")
+            def load(name):
+                spec = importlib.util.spec_from_file_location("fixture_" + name, project / (name + ".py"))
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                return module
+            assembly = load("model").build()
+            checks = load("checks")
+            checks.check(Context(assembly))
+            original = assembly.parts["standoff"]
+            widened = math.sqrt(2 * 1.7**2 - 1)
+            restricted = (cylinder(5, 32) - cylinder(1, 16) -
+                          cylinder(widened, 16).translate((0, 0, 16)))
+            self.assertAlmostEqual(original.solid.volume(), restricted.volume())
+            assembly.parts["standoff"] = Part("standoff", restricted, original.name,
+                                              original.material, original.color)
+            with self.assertRaisesRegex(ValueError, "blocked through-hole"):
+                checks.check(Context(assembly))
+
     def run_cli(self, arguments, cwd):
         return subprocess.run(
             [sys.executable, *map(str, arguments)], cwd=cwd,
