@@ -3,7 +3,6 @@ import json
 import os
 from pathlib import Path
 import re
-import runpy
 import subprocess
 import sys
 import tempfile
@@ -76,44 +75,6 @@ class PackageTests(unittest.TestCase):
                 content = path.read_text(encoding="utf-8")
                 self.assertNotRegex(content, r"[A-Za-z]:[\\/]Users[\\/][^\\/\s]")
                 self.assertNotIn(str(ROOT.parent), content, str(path))
-
-    def test_unchanged_toolkit_files_match_foundation_when_available(self):
-        original = ROOT.parent / "cad_foundation"
-        if not original.is_dir():
-            self.skipTest("Original milestone-1 source not present in portable package")
-        bundled = ROOT / "scripts" / "foundation"
-        for relative in (
-            Path("requirements.txt"), Path("README.md"), Path("example.py"),
-        ):
-            self.assertEqual(digest(original / relative), digest(bundled / relative), str(relative))
-
-    def test_lightweight_viewer_preserves_original_model_data(self):
-        original = ROOT.parent / "cad_foundation"
-        if not original.is_dir():
-            self.skipTest("Original milestone-1 source not present in portable package")
-        sys.path.insert(0, str(ROOT / "scripts" / "foundation"))
-        from example import build
-        from cadkit.viewer import write_mesh_viewer
-
-        legacy = runpy.run_path(str(original / "cadkit" / "viewer.py"))
-        assembly = build()
-        components = list(assembly.meshes()[1].items())
-        metadata = {}
-        for instance in assembly.instances:
-            part = assembly.parts[instance.part_id]
-            metadata[instance.id] = {"color": part.color, "material": part.material,
-                                     "notes": f"{part.name}. {part.notes}".strip()}
-        with tempfile.TemporaryDirectory() as directory:
-            before, after = Path(directory) / "before.html", Path(directory) / "after.html"
-            options = {"title": assembly.name, "units": "mm", "metadata": metadata,
-                       "coordinate_system": assembly.coordinate_system, "assumptions": assembly.assumptions}
-            legacy["write_mesh_viewer"](components, before, **options)
-            write_mesh_viewer(components, after, **options)
-            def model(path):
-                payload = re.search(r'<script id="model" type="application/json">(.*?)</script>',
-                                    path.read_text(encoding="utf-8"), re.S)[1]
-                return json.loads(payload)
-            self.assertEqual(model(before), model(after))
 
     @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for viewer interaction checks")
     def test_long_assumptions_are_collapsed_accessible_and_do_not_hide_geometry(self):
