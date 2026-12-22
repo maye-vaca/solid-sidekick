@@ -49,6 +49,13 @@ options and repeated/reordered labels are rejected. Picture every offered
 visual choice, inspect its label and full title before asking, and keep each
 question about one decision. Titles wrap without a fixed-height crop; drawings
 align by paired row on wide displays and stack on narrow displays.
+Each label's `at` is its feature/endpoint anchor, not a text origin. The renderer
+uses numbered leaders in a shared annotation margin and places the matching
+descriptions in a wrapping legend below the drawing. Descriptions never run
+across the silhouette or a void boundary. Callouts are ordered top-to-bottom by
+anchor; the same padded frame is used for every alternative, without changing
+the supplied material/void coordinates. Inspect the rendered labels at desktop
+and narrow widths, not just the proposal or HTML source.
 
 ```json
 {

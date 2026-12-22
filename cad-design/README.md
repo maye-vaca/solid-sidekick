@@ -57,6 +57,10 @@ See [environment doctor/baselines](references/environment-doctor.md) and
   loopback `serve_review.py` helper.
 - `tests`: package/starter checks; foundation tests are bundled separately.
 
+Regression coverage checks current geometry, reloaded exports, viewer data and
+browser behavior directly. It does not depend on an external development copy
+of the original toolkit or imply byte-for-byte parity with that historical copy.
+
 The workflow tracks measured, confirmed, assumed and estimated inputs; makes
 units, axes and viewing direction explicit; shows a rough layout early; separates
 parts from assembly placement; checks revisions; and delivers reproducible

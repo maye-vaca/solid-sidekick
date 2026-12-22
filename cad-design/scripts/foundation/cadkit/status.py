@@ -193,20 +193,41 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     parser = _Parser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="Emit machine-readable diagnostics")
+    parser.add_argument("--compact", action="store_true",
+                        help="Bounded read-only continuation including opt-in execution metadata")
+    parser.add_argument("--execution", action="store_true",
+                        help="Include local execution metadata diagnostics in the full report")
     parser.add_argument("--project", type=Path, default=Path("."))
     parser.add_argument("--output", type=Path, default=Path("output"))
     try:
         args = parser.parse_args(argv)
         result = collect_status(args.project, args.output)
+        if args.compact or args.execution:
+            from .execution import compact_json, inspect_execution
+            result["execution"] = inspect_execution(args.project, status=result)
+            if args.compact:
+                compact = {key: result[key] for key in
+                           ("status", "revision", "qualification", "recorded_gates", "execution",
+                            "command_cwd", "review_action")}
+                payload = compact_json(compact)
     except CadkitError as error:
-        return emit_error(error, json_output="--json" in argv)
-    if args.json:
+        return emit_error(error, json_output="--json" in argv or "--compact" in argv)
+    except (OSError, UnicodeError, ValueError, TypeError, RecursionError) as error:
+        return emit_error(CadkitError(
+            "execution_state_invalid", str(error),
+            remediation="Use status --json and inspect .cadkit-local/execution.json; nothing was repaired or truncated."),
+            json_output="--json" in argv or "--compact" in argv)
+    if args.compact:
+        print(payload)
+    elif args.json:
         print(json.dumps(result, allow_nan=False))
     else:
         identity = result["revision"]
         print(f"Revision: {identity['id'] if identity else 'untracked'}")
         print(f"Qualification: {result['qualification']['status']}")
         print(f"Recorded blocking choices: {len(result['recorded_gates']['blocking_decisions'])}")
+        if args.execution:
+            print("Execution metadata: " + json.dumps(result["execution"], allow_nan=False))
         print(result["recorded_gates"]["scope"])
         print(result["review_action"])
         print(f"Run next commands from: {result['command_cwd']}")

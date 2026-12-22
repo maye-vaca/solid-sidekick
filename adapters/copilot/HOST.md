@@ -25,6 +25,9 @@ and confirm `cadReview.getState()` matches the
 pending revision while the displayed revision remains unchanged. Do not invoke
 `apply()` or click Apply for the user. If page scripting is unavailable, the
 user can use Load newer review in the existing page.
+If that panel or manual load is unavailable, report the capability blocker and
+provide the verified packet path. Do not reopen/replace the viewer as a staging
+substitute or report pending/applied without observed identity evidence.
 Do not attempt local `fetch`, start a server or weaken browser security.
 
 Do not invent desktop canvas, attachment or session tools in the CLI/IDE.

@@ -207,6 +207,13 @@ def diagnose(*, browser=None):
     selected_browser = browser if browser is not None else os.environ.get("CADKIT_BROWSER")
     browser_report = _browser(selected_browser)
     playwright = _package("playwright")
+    workspace_path = Path(__file__).with_name("workspace.py")
+    workspace_spec = importlib.util.spec_from_file_location("cadkit_workspace_doctor", workspace_path)
+    workspace_module = importlib.util.module_from_spec(workspace_spec)
+    exec(compile(workspace_path.read_bytes(), str(workspace_path), "exec"), workspace_module.__dict__)
+    workspace = workspace_module.inspect_project(root)
+    if workspace["status"] == "stale":
+        issues.append("Generated-project session workspace binding is stale; no automatic repair.")
     browser_report["automation_available"] = (
         browser_report["status"] == "available" and playwright["status"] == "available")
     return {
@@ -217,7 +224,7 @@ def diagnose(*, browser=None):
         "dependencies": packages,
         "runtime": {"foundation_directory": str(root), "package_directory": str(root / "cadkit"),
                     "working_directory": str(Path.cwd()), "source_binding": binding,
-                    "source_errors": errors},
+                    "source_errors": errors, "session_workspace": workspace},
         "browser": browser_report,
         "playwright": playwright,
         "baseline": _baseline(root, interpreter, packages, binding),
@@ -237,13 +244,15 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     parser = _Parser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="Emit one JSON report")
+    parser.add_argument("--compact", action="store_true",
+                        help="Emit a bounded metadata-only report; refuse rather than truncate issues")
     parser.add_argument("--browser", help="Browser executable path or command (never launched)")
     try:
         args = parser.parse_args(argv)
     except ValueError as error:
         # Match the diagnostic error protocol without requiring package imports
         # when this file is executed directly.
-        if "--json" in argv:
+        if "--json" in argv or "--compact" in argv:
             print(json.dumps({"status": "failed", "error": {
                 "code": "invalid_arguments", "message": str(error),
                 "remediation": "Run doctor --help for supported arguments.",
@@ -252,7 +261,34 @@ def main(argv=None):
             print(f"invalid_arguments: {error}", file=sys.stderr)
         return 2
     report = diagnose(browser=args.browser)
-    if args.json:
+    if args.compact:
+        compact = {
+            "status": report["status"], "read_only": True, "metadata_only": True,
+            "python": report["interpreter"]["executable"],
+            "runtime": report["runtime"]["package_directory"],
+            "session_workspace": report["runtime"]["session_workspace"],
+            "dependencies": {
+                name: {key: value for key, value in package.items()
+                       if key in ("version", "status", "version_check", "import_verified", "error")}
+                for name, package in report["dependencies"].items()},
+            "browser": {key: report["browser"][key]
+                        for key in ("status", "launch_verified", "automation_available")},
+            "playwright": report["playwright"]["status"],
+            "baseline": report["baseline"]["status"], "issues": report["issues"],
+            "source_errors": report["runtime"]["source_errors"],
+            "geometry_smoke": report["geometry_smoke"], "limitations": report["limitations"],
+            "full_evidence": "python -m cadkit doctor --json",
+        }
+        payload = json.dumps(compact, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        if len(payload) + 1 > 4000:
+            print(json.dumps({"status": "failed", "error": {
+                "code": "compact_report_too_large",
+                "message": "Doctor compact report exceeds 4000 characters; nothing truncated.",
+                "remediation": "Use python -m cadkit doctor --json for all issues and evidence.",
+            }}), file=sys.stderr)
+            return 2
+        print(payload)
+    elif args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
         print(f"Environment doctor: {report['status']} (metadata only)")

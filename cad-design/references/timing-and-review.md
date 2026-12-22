@@ -229,6 +229,24 @@ Older already-open pages without `loadHandoff` can still use their file
 chooser with a compact verified packet; do not reload away the user's view
 merely to gain the newer staging API.
 
+Treat missing existing-panel access, unsupported JavaScript/data transport or
+an unavailable file chooser as explicit host capability blockers. Preserve the
+panel and provide the checked packet path for the user's manual load; do not
+replace/reopen `viewer.html` or `review.html` as a substitute for staging.
+Record the actual panel handle and before/after active and pending identities,
+camera, selection and visibility. Report **pending** only after observing the
+matching pending identity, and **applied** only after observing an actual user
+Apply and the new active identity. Disk exports alone establish neither.
+Browser automation tests demonstrate tool mechanics, not native conversational
+acceptance or an actual user's Apply.
+
+For changed-feature review, inspect matching before/after framing and a useful
+oblique close-up containing the changed feature AND affected neighbors. Do not
+hide a collision by isolating the changed part or cropping out the neighbor.
+After the user applies, use the existing synchronized comparison; before that,
+retain pending geometry and inspect labeled offline evidence separately if
+needed. See [feature-preservation evidence](validation-and-delivery.md#feature-preservation-after-an-edit).
+
 Current geometry is explicitly **unchecked at export**. A prior validation label
 is a captured report status tied to its old manifest, not live certification.
 Run the shared validator and `revision verify --validated` separately. The

@@ -3,7 +3,6 @@ import json
 import os
 from pathlib import Path
 import re
-import runpy
 import subprocess
 import sys
 import tempfile
@@ -76,44 +75,6 @@ class PackageTests(unittest.TestCase):
                 content = path.read_text(encoding="utf-8")
                 self.assertNotRegex(content, r"[A-Za-z]:[\\/]Users[\\/][^\\/\s]")
                 self.assertNotIn(str(ROOT.parent), content, str(path))
-
-    def test_unchanged_toolkit_files_match_foundation_when_available(self):
-        original = ROOT.parent / "cad_foundation"
-        if not original.is_dir():
-            self.skipTest("Original milestone-1 source not present in portable package")
-        bundled = ROOT / "scripts" / "foundation"
-        for relative in (
-            Path("requirements.txt"), Path("README.md"), Path("example.py"),
-        ):
-            self.assertEqual(digest(original / relative), digest(bundled / relative), str(relative))
-
-    def test_lightweight_viewer_preserves_original_model_data(self):
-        original = ROOT.parent / "cad_foundation"
-        if not original.is_dir():
-            self.skipTest("Original milestone-1 source not present in portable package")
-        sys.path.insert(0, str(ROOT / "scripts" / "foundation"))
-        from example import build
-        from cadkit.viewer import write_mesh_viewer
-
-        legacy = runpy.run_path(str(original / "cadkit" / "viewer.py"))
-        assembly = build()
-        components = list(assembly.meshes()[1].items())
-        metadata = {}
-        for instance in assembly.instances:
-            part = assembly.parts[instance.part_id]
-            metadata[instance.id] = {"color": part.color, "material": part.material,
-                                     "notes": f"{part.name}. {part.notes}".strip()}
-        with tempfile.TemporaryDirectory() as directory:
-            before, after = Path(directory) / "before.html", Path(directory) / "after.html"
-            options = {"title": assembly.name, "units": "mm", "metadata": metadata,
-                       "coordinate_system": assembly.coordinate_system, "assumptions": assembly.assumptions}
-            legacy["write_mesh_viewer"](components, before, **options)
-            write_mesh_viewer(components, after, **options)
-            def model(path):
-                payload = re.search(r'<script id="model" type="application/json">(.*?)</script>',
-                                    path.read_text(encoding="utf-8"), re.S)[1]
-                return json.loads(payload)
-            self.assertEqual(model(before), model(after))
 
     @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for viewer interaction checks")
     def test_long_assumptions_are_collapsed_accessible_and_do_not_hide_geometry(self):
@@ -250,7 +211,7 @@ class PackageTests(unittest.TestCase):
             self.assertIn("No packages installed", result.stdout)
             self.assertFalse((project / "output").exists())
             expected = {
-                "README.md", "requirements.txt", "dependency-baselines.json", "model.py",
+                "README.md", "PROJECT_GUIDE.md", "requirements.txt", "dependency-baselines.json", "model.py",
                 "constraints-cpython-3.12.10-windows-arm64.txt",
                 "design_brief.json", "test_model.py",
                 "cadkit/__init__.py", "cadkit/assembly.py", "cadkit/geometry.py", "cadkit/viewer.py",
@@ -261,7 +222,7 @@ class PackageTests(unittest.TestCase):
                 "cadkit/drawing.py", "cadkit/checkpoint.py", "drawing-settings.json",
                 "cadkit/construction.py", "cadkit/manufacturing.py", "cadkit/review_server.py", "serve_review.py",
                 "cadkit/__main__.py", "cadkit/status.py", "cadkit/doctor.py", "cadkit/errors.py",
-                "cadkit/fit.py", ".gitignore",
+                "cadkit/fit.py", "cadkit/execution.py", "cadkit/workspace.py", ".gitignore",
             }
             self.assertEqual(
                 {p.relative_to(project).as_posix() for p in project.rglob("*") if p.is_file()},
@@ -269,6 +230,21 @@ class PackageTests(unittest.TestCase):
             )
             self.assertEqual(list(root.glob(".cad-starter-*")), [])
             self.assertEqual(list(project.parent.glob(".cad-starter-*")), [])
+            result = self.run_cli(["-B", "-m", "cadkit", "doctor", "--json"], project)
+            self.assertIn(result.returncode, (0, 1), result.stdout + result.stderr)
+            doctor = json.loads(result.stdout)
+            # Unverified dependency metadata is not a scaffold-copy failure.
+            self.assertEqual(doctor["status"], "needs_attention" if doctor["issues"] else "ready")
+            self.assertEqual(result.returncode, int(bool(doctor["issues"])), doctor)
+            self.assertEqual(doctor["runtime"]["source_errors"], [])
+            self.assertEqual(Path(doctor["runtime"]["package_directory"]), project / "cadkit")
+            for name, actual in doctor["runtime"]["source_binding"]["files"].items():
+                canonical = (ROOT / "scripts" / "foundation" / name
+                             if name.startswith("cadkit/") or name == "requirements.txt"
+                             else ROOT / "templates" / name)
+                self.assertEqual(actual, digest(project / name), name)
+                self.assertEqual(actual, digest(canonical), name)
+            self.assertFalse(doctor["geometry_smoke"]["executed"])
             result = self.run_cli([
                 "-B", "-c",
                 "from cadkit.geometry import (annular_groove_tool, blind_bore_tool, bolt_circle_positions, drill_point_bore_tool, box, counterbore_tool, countersink_tool, slot_tool, "
@@ -359,6 +335,9 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(report["status"], "passed" if os.environ.get("CADKIT_BROWSER") else
                              "geometry_passed_browser_not_run")
             self.assertEqual(report["exports"]["stls_reloaded"], 8)
+            self.assertEqual(len(report["relationships"]), 7)
+            self.assertEqual({item["kind"] for item in report["relationships"]},
+                             {"bounds_alignment", "datum_axis_concentricity", "solid_gap_range"})
             trial = root / "trial.json"
             trial.write_text(json.dumps({
                 "id": "riser-01", "printer": "Fictional printer",

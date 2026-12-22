@@ -81,6 +81,16 @@ class NativeEvidenceTests(unittest.TestCase):
         self.assertEqual(report["error_code"], "native_evidence_invalid")
         self.assertIn("object", report["error"])
 
+    def test_feature_pass_requires_neighbor_view_and_opening_choice_starts_unverified(self):
+        opening = release.read_json(self.directory / "templates" / "opening-choice.json")
+        self.assertTrue(all(check["status"] == "unverified" for check in opening["checks"].values()))
+        evidence = self.evidence("feature-neighbors")
+        evidence["checks"]["changed_feature_and_neighbors_inspected"]["artifacts"] = [
+            name for name, meta in evidence["artifacts"].items() if meta["kind"] == "transcript"]
+        with self.assertRaisesRegex(ValueError, "Missing evidence kinds"):
+            self.record(evidence)
+        self.assertEqual(list((self.directory / "attempts").glob("*")), [])
+
     def test_mock_wrong_candidate_host_and_missing_proof_cannot_pass(self):
         original = self.evidence("fully-specified")
         for mutation in ("mock", "package", "model", "empty", "no-capture", "automatic-apply"):

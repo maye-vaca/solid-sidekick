@@ -39,11 +39,20 @@ def render(proposal):
     fixed = "".join("<li>" + text(item) + "</li>" for item in proposal["fixed"])
     options = proposal["options"]
     require(isinstance(options, list) and len(options) in (2, 4), "Provide two or four lightweight alternatives")
-    panels = []
     for option, expected in zip(options, ("A", "B", "C", "D")):
         require(isinstance(option, dict) and set(option) == {
             "id", "title", "material", "voids", "labels"} and option["id"] == expected,
             "Alternatives must be labeled A/B or A/B/C/D in order, with title, material, voids and labels")
+        require(isinstance(option["labels"], list) and option["labels"], "Label endpoints/dimensions")
+    label_count = max(len(option["labels"]) for option in options)
+    font_size = span / 20
+    badge_radius = max(font_size * .8, font_size * (len(str(label_count)) * .35 + .3))
+    margin = span / 20
+    badge_x = high[0] + margin + badge_radius
+    frame_width = badge_x + badge_radius + margin - low[0]
+    frame_height = max(high[1] - low[1], label_count * (2 * badge_radius + span / 50))
+    panels = []
+    for option in options:
         svg = ""
         for name, fill in (("material", "#cbd9e5"), ("voids", "white")):
             polygons = option[name]
@@ -56,18 +65,32 @@ def render(proposal):
                         "Sketch geometry must fit the common bounds")
                 coordinates = " ".join(f"{x},{-y}" for x, y in points)
                 svg += f'<polygon points="{coordinates}" fill="{fill}" stroke="#222" stroke-width="{span/400}"/>'
-        require(isinstance(option["labels"], list) and option["labels"], "Label endpoints/dimensions")
+        annotations = []
         for annotation in option["labels"]:
             require(isinstance(annotation, dict) and set(annotation) == {"at", "text"}, "Invalid sketch annotation")
             x, y = point(annotation["at"])
             require(all(a <= v <= b for a, v, b in zip(low, (x, y), high)), "Label lies outside shared bounds")
-            svg += f'<text x="{x}" y="{-y}" font-size="{span/45}">{text(annotation["text"])}</text>'
-        panels.append(f'<section><h2>{expected}: {text(option["title"])}</h2>'
-                      f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{low[0]} {-high[1]} '
-                      f'{high[0]-low[0]} {high[1]-low[1]}">{svg}</svg></section>')
+            annotations.append((x, y, text(annotation["text"])))
+        svg = f'<g class="geometry">{svg}</g>'
+        legend = ""
+        for index, (x, y, label) in enumerate(sorted(annotations, key=lambda item: (-item[1], item[0])), 1):
+            badge_y = high[1] - (index - .5) * frame_height / label_count
+            svg += (f'<line x1="{x}" y1="{-y}" x2="{badge_x}" y2="{-badge_y}" '
+                    f'stroke="#59636e" stroke-width="{span/400}"/>'
+                    f'<circle cx="{x}" cy="{-y}" r="{span/160}" fill="#0969da"/>'
+                    f'<circle cx="{badge_x}" cy="{-badge_y}" r="{badge_radius}" fill="white" '
+                    f'stroke="#59636e" stroke-width="{span/400}"/>'
+                    f'<text x="{badge_x}" y="{-badge_y}" font-size="{font_size}" '
+                    f'text-anchor="middle" dominant-baseline="central">{index}</text>')
+            legend += f'<li>{label}</li>'
+        panels.append(f'<section><h2>{option["id"]}: {text(option["title"])}</h2>'
+                      f'<svg xmlns="http://www.w3.org/2000/svg" data-model-bounds="{low[0]} {low[1]} {high[0]} {high[1]}" '
+                      f'viewBox="{low[0]} {-high[1]} {frame_width} {frame_height}">{svg}</svg>'
+                      f'<ol class="annotations">{legend}</ol></section>')
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><title>Interpretation checkpoint</title>'
             '<style>body{font-family:Arial,sans-serif;margin:24px}main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}'
-            'section{min-width:0;display:grid;grid-template-rows:subgrid;grid-row:span 2}h2{margin:0;overflow-wrap:anywhere}svg{display:block;box-sizing:border-box;width:100%;height:auto;background:#fafafa;border:1px solid #ccc}'
+            'section{min-width:0;display:grid;grid-template-rows:subgrid;grid-row:span 3}h2{margin:0;overflow-wrap:anywhere}svg{display:block;box-sizing:border-box;width:100%;height:auto;background:#fafafa;border:1px solid #ccc}'
+            '.annotations{margin:0;padding-left:1.75em;line-height:1.5;overflow-wrap:anywhere}.annotations li::marker{font-weight:bold}'
             'text{font-family:Arial,sans-serif}@media(max-width:650px){main{grid-template-columns:1fr}}</style><body>'
             f'<h1>{question}</h1><p>Alternatives only / {view} / same mm frame and scale.</p>'
             '<p>Blue = material; white = void. No detailed CAD model built or selected.</p>'

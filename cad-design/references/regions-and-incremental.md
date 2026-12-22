@@ -158,6 +158,34 @@ preflight. Admissible requests still require browser preflight before changing
 the brief, exports or qualification; a missing browser/Playwright preserves the
 accepted files and reports the environment blocker.
 
+### Evidence-scoped change summaries
+
+Successful qualification/revision and `verify` return `change_summary` plus
+the exact `validation_report` path and `validation_report_sha256`. The summary
+lives inside that report and is covered by its qualification hash. It separates:
+
+- `declared`: requested delta, preserve contract and sourced dimension changes.
+  These are not independent geometric measurements.
+- `verified`: the validation status, recorded relationship measurements, and
+  scalar scope evidence only when the scalar tier actually checked it.
+  That evidence names stable part/instance IDs, unchanged part STL/metadata and
+  unchanged transforms. It cannot certify features inside changed owner parts.
+
+The summary identifies both the comparison baseline and pre-advance brief;
+recovery from an ancestor may make these different. Full topology/final tiers
+do not inherit scalar preservation claims. Initial qualification has no
+comparison baseline. Old reports without a summary return null rather than
+inventing retrospective evidence. Tampered reports fail the existing
+qualification hash check. Hashes prove consistency, not authenticity.
+
+Use the concise verified scope in the human handoff and link the actual report
+when supported; do not dump a large packet into chat. Relationship records
+distinguish bounds alignment, explicit datum axes and solid gap ranges.
+Unknown/unmeasured feature integrity remains unknown. This adds no renderer,
+highlighting protocol, panel staging claim or user approval.
+
+### Stability and failure evidence
+
 Before validation and again before handoff, the command rechecks source/environment stability, snapshot
 identity, current exports and the validation report. `verify` repeats those
 bindings without building or changing the design. Failed checks invalidate

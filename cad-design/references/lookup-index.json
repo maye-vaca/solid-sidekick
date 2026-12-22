@@ -1,0 +1,71 @@
+{
+  "initial-model": {
+    "title": "Initial model",
+    "contract_file": "workflow-status.md",
+    "contract_heading": "# Code-first CAD design"
+  },
+  "revision": {
+    "title": "Revision",
+    "contract_file": "public-api.md",
+    "contract_heading": "## Checks, not new infrastructure"
+  },
+  "recovery": {
+    "title": "Recovery",
+    "contract_file": "regions-and-incremental.md",
+    "contract_heading": "## One revision command, same qualified environment"
+  },
+  "assembly": {
+    "title": "Assembly",
+    "symbols": [["assembly.py", "Assembly.add_part"], ["assembly.py", "Assembly.add_instance"], ["assembly.py", "Assembly.export"]],
+    "contract_file": "public-api.md",
+    "contract_heading": "## Modeling contract"
+  },
+  "checks": {
+    "title": "Checks",
+    "symbols": [["validation.py", "Context.expect_bounds"], ["validation.py", "Context.expect_gap"]],
+    "contract_file": "public-api.md",
+    "contract_heading": "## Checks, not new infrastructure"
+  },
+  "box": {
+    "title": "Box",
+    "symbols": [["geometry.py", "box"]],
+    "contract_file": "public-api.md",
+    "contract_heading": "## Modeling contract"
+  },
+  "cylinder": {
+    "title": "Cylinder",
+    "symbols": [["geometry.py", "cylinder"]],
+    "contract_file": "public-api.md",
+    "contract_heading": "## Modeling contract"
+  },
+  "plate_with_holes": {
+    "title": "Plate with through holes",
+    "symbols": [["geometry.py", "plate_with_holes"]],
+    "contract_file": "public-api.md",
+    "contract_heading": "## Modeling contract"
+  },
+  "blind_bore_tool": {
+    "title": "Flat-bottom blind bore",
+    "symbols": [["geometry.py", "blind_bore_tool"]],
+    "contract_file": "public-api.md",
+    "contract_heading": "### Flat-bottom blind bores"
+  },
+  "expect_alignment": {
+    "title": "Bounds alignment",
+    "symbols": [["validation.py", "Context.expect_alignment"]],
+    "contract_file": "public-api.md",
+    "contract_heading": "## Checks, not new infrastructure"
+  },
+  "expect_concentric": {
+    "title": "Explicit axis concentricity",
+    "symbols": [["validation.py", "Context.expect_concentric"]],
+    "contract_file": "public-api.md",
+    "contract_heading": "## Checks, not new infrastructure"
+  },
+  "expect_gap_range": {
+    "title": "Solid gap range",
+    "symbols": [["validation.py", "Context.expect_gap_range"]],
+    "contract_file": "public-api.md",
+    "contract_heading": "## Checks, not new infrastructure"
+  }
+}

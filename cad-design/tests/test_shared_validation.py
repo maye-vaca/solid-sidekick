@@ -31,6 +31,95 @@ def example():
 
 
 class SharedValidationTests(unittest.TestCase):
+    def test_alignment_measures_world_bounds_datums_and_signed_offset(self):
+        context = Context(example())
+        aligned = context.expect_alignment("base", "top", axis="x")
+        self.assertEqual(aligned["offset_mm"], 0)
+        gap = context.expect_alignment("base", "top", axis="z", first_at="max", second_at="min", offset=10)
+        self.assertEqual((gap["first_mm"], gap["second_mm"], gap["offset_mm"]), (2, 12, 10))
+        reverse = context.expect_alignment("top", "base", axis="z", first_at="min", second_at="max", offset=-10)
+        self.assertEqual(reverse["offset_mm"], -10)
+        with self.assertRaisesRegex(ValueError, "bounds alignment"):
+            context.expect_alignment("base", "top", axis="z", first_at="max", second_at="min", offset=9)
+        self.assertEqual(len(context.relationships), 3)
+
+    def test_concentricity_transforms_local_datums_and_rejects_offset_or_tilt(self):
+        def context(translation, rotation):
+            assembly = Assembly("Datum axes", "+X right, +Y back, +Z up; mm")
+            assembly.add_part(Part("pin", cylinder(1, 2), "Pin", "Fixture", "#70c7d7"))
+            assembly.add_instance(Instance("first", "pin", Placement((0, 0, 0), (0, 90, 0))))
+            assembly.add_instance(Instance("second", "pin", Placement(translation, rotation)))
+            return Context(assembly)
+
+        datums = {"first_origin": (0, 0, 1), "first_direction": (0, 0, 5),
+                  "second_origin": (0, 0, 1), "second_direction": (0, 0, 2)}
+        measured = context((10, 0, 0), (0, -90, 0)).expect_concentric("first", "second", **datums)
+        self.assertAlmostEqual(measured["offset_mm"], 0)
+        self.assertAlmostEqual(measured["angle_degrees"], 0)
+        np.testing.assert_allclose(measured["first_origin_mm"], (1, 0, 0), atol=1e-12)
+        np.testing.assert_allclose(measured["second_origin_mm"], (9, 0, 0), atol=1e-12)
+        for translation, rotation in (((10, .1, 0), (0, -90, 0)), ((0, 0, 0), (0, -89, 0))):
+            with self.subTest(translation=translation, rotation=rotation):
+                with self.assertRaisesRegex(ValueError, "datum axes differ"):
+                    context(translation, rotation).expect_concentric("first", "second", **datums)
+
+    def test_gap_range_checks_both_limits_search_saturation_and_overlap(self):
+        context = Context(example())
+        measured = context.expect_gap_range("base", "top", 9.5, 10.5)
+        self.assertEqual(measured["gap_mm"], 10)
+        self.assertEqual(context.expect_gap_range("base", "top", 10, 10, tolerance=0)["gap_mm"], 10)
+        for low, high in ((10.1, 11), (8, 9), (0, .1)):
+            with self.subTest(low=low, high=high), self.assertRaisesRegex(ValueError, "outside"):
+                context.expect_gap_range("base", "top", low, high)
+        assembly = example()
+        assembly.add_instance(Instance("overlap", "plate"))
+        with self.assertRaisesRegex(ValueError, "overlapping material"):
+            Context(assembly).expect_gap_range("base", "overlap", 0, 1)
+        assembly.add_instance(Instance("touch", "plate", Placement((0, 0, 2))))
+        with self.assertRaisesRegex(ValueError, "positive clearance"):
+            Context(assembly).expect_gap_range("base", "touch", 1e-5, 1)
+        self.assertEqual(Context(assembly).expect_gap_range("base", "touch", 0, 0)["gap_mm"], 0)
+
+    def test_gap_range_retains_hardened_boolean_failure_checks(self):
+        context = Context(example())
+        first, second, overlap = MagicMock(), MagicMock(), MagicMock()
+        context.solids.update(base=first, top=second)
+        first.__xor__.return_value = overlap
+        overlap.volume.return_value = -5e-10
+        overlap.status.return_value = m.Error.NoError
+        first.min_gap.return_value = 10
+        self.assertEqual(context.expect_gap_range("base", "top", 10, 10)["intersection_mm3"], 5e-10)
+        for volume, status in ((float("nan"), m.Error.NoError), (-1, m.Error.NoError),
+                               (0, m.Error.NotManifold)):
+            overlap.volume.return_value, overlap.status.return_value = volume, status
+            with self.subTest(volume=volume, status=status), self.assertRaisesRegex(ValueError, "invalid Boolean"):
+                context.expect_gap_range("base", "top", 10, 10)
+        self.assertEqual(len(context.relationships), 1)
+
+    def test_relationships_reject_invalid_contracts_before_recording_success(self):
+        context = Context(example())
+        for call in (
+            lambda: context.expect_alignment("base", "top", axis="camera-left"),
+            lambda: context.expect_alignment("base", "top", axis="x", tolerance=float("nan")),
+            lambda: context.expect_alignment("base", "top", axis="x", offset=True),
+            lambda: context.expect_alignment("base", "top", axis="x", first_at="hole"),
+            lambda: context.expect_gap_range("base", "top", 2, 1),
+            lambda: context.expect_gap_range("base", "top", 0, float("inf")),
+            lambda: context.expect_gap_range("base", "top", 0, 1, tolerance=-1),
+            lambda: context.expect_concentric(
+                "base", "top", first_origin=(0, 0, 0), first_direction=(0, 0, 0),
+                second_origin=(0, 0, 0), second_direction=(0, 0, 1)),
+            lambda: context.expect_concentric(
+                "base", "top", first_origin=(0, float("nan"), 0), first_direction=(0, 0, 1),
+                second_origin=(0, 0, 0), second_direction=(0, 0, 1)),
+            lambda: context.expect_concentric(
+                "base", "top", first_origin=(0, 0), first_direction=(0, 0, 1),
+                second_origin=(0, 0, 0), second_direction=(0, 0, 1)),
+        ):
+            with self.subTest(call=call), self.assertRaises(ValueError):
+                call()
+        self.assertEqual(context.relationships, [])
+
     def test_intersecting_or_incorrectly_nested_shells_are_not_valid_parts(self):
         def combined(solids):
             meshes = [solid.to_mesh64() for solid in solids]

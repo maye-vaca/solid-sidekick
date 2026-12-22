@@ -1,6 +1,11 @@
 # Toolkit guide
 
-For normal modeling, start with [the compact public API](public-api.md).
+For normal modeling, use `python "<skill>\scripts\lookup.py" --list`, then
+one exact topic: `initial-model`, `revision`, `recovery`, `assembly`, `checks`,
+or a listed helper. The stdlib lookup works before any CAD environment setup.
+Normal cards and explicit full-contract pages are <=120 lines AND 5,000
+emitted characters; overflow fails without partial output.
+The [complete public API](public-api.md) remains available on demand.
 This longer guide is for environment/setup details, not mandatory extra context.
 
 All paths below are relative to the installed `cad-design` skill folder unless
@@ -21,30 +26,39 @@ The destination must not exist. If the requested project already exists, work
 with it directly; do not delete it to make this helper succeed.
 
 The helper copies `cadkit`, requirements, a demonstration `model.py`,
-`design_brief.json`, project checks and run instructions into the new folder.
+`design_brief.json`, project checks, a short README and its complete portable
+`PROJECT_GUIDE.md` companion into the new folder.
 The model is deliberately labeled as an illustrative riser. It is an environment
 smoke test and a pattern to adapt, not a ready answer to a new user's idea.
 
 From the created project folder:
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe model.py
-.\.venv\Scripts\python.exe -m unittest -v
+python -B -m cadkit doctor --json
+python -B -m cadkit status --json
 ```
 
-Use an existing project environment instead if it is already appropriate.
-Before installing, inspect dependency compatibility with the actual Python/OS
-architecture. If an install fails, report the exact package/platform blocker.
+Use the already approved project interpreter (`python` above), not a new
+environment by default. Metadata readiness is not an import/ABI/geometry pass.
+Install only after an actual dependency finding or intentional dependency
+change and normal permission; conditional venv/install examples remain in the
+copied companion. Before installing, inspect compatibility with actual Python/OS
+architecture. If setup fails, report the exact package/platform blocker.
 Do not assume native ARM works because another ARM operating system has wheels.
 Do not silently change Python architecture, backend or output requirements.
 
-Once the brief matches the user's project, adapt the geometry and tests, then:
+Once the brief matches the user's project, adapt geometry and independent
+checks while retaining revision/readiness/export machinery, then qualify once:
 
 ```powershell
-.\.venv\Scripts\python.exe model.py --open
+python -m cadkit.incremental qualify
+python -m cadkit.incremental verify
 ```
+
+Supply the actual approved `--browser` to qualify, or use `CADKIT_BROWSER`,
+for real browser checks. Without it, geometry-only is not a viewer pass.
+Use the generated README's review path; only the user chooses Apply.
+No new recipe selector or automatic migration of saved projects is implied.
 
 The core model exports to `output` beside `model.py`. `--output` chooses another
 directory; `--brief` selects a project brief. Relative `--brief` and `--output`

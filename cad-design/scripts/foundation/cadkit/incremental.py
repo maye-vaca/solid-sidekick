@@ -97,6 +97,40 @@ def check_scalar_scope(assembly, manifest, baseline, scope):
         if item.id not in scope["transforms"]:
             require(canonical(item.placement.matrix().tolist()) == canonical(old["transform_mm"]),
                     f"Unlisted placement changed: {item.id}")
+    return {
+        "stable_part_ids": sorted(local), "stable_instance_ids": sorted(by_id),
+        "unchanged_part_stl_and_metadata": sorted(p["id"] for p in manifest["parts"]
+                                                 if p["id"] not in scope["parts"]),
+        "unchanged_instance_transforms": sorted(i["id"] for i in manifest["instances"]
+                                                if i["id"] not in scope["transforms"]),
+    }
+
+
+def change_summary(snapshot, before, updates, report, scalar_evidence, baseline_revision):
+    brief = snapshot["brief"]
+    return {
+        "schema_version": 1, "revision": snapshot["identity"],
+        "baseline_revision": baseline_revision,
+        "previous_brief_revision": before["identity"] if before is not None else None,
+        "declared": {
+            "delta": brief["revision"]["delta"], "preserve": brief["revision"]["preserve"],
+            "dimension_updates": {
+                name: {"before": before["brief"]["dimensions"].get(name), "after": brief["dimensions"][name]}
+                for name in sorted(updates)
+            },
+        },
+        "verified": {
+            "validation_status": report["status"], "scalar_scope": scalar_evidence,
+            "relationships": report.get("relationships", []),
+        },
+        "limits": [
+            "Declared delta, preserved features and sourced dimensions are intent, not independent geometry measurements.",
+            "Scalar evidence covers only the named IDs, unchanged part STL/metadata and instance transforms.",
+            "Details within changed parts need project-specific feature checks; no automatic semantic feature detection.",
+            "Relationship evidence covers only its stated bounds, explicit datum axes or solid gaps at the checked pose.",
+            "Validation and handoff do not establish panel staging, user Apply, physical fit or native-agent acceptance.",
+        ],
+    }
 
 
 def validate(output, browser, assembly_provider):
@@ -111,6 +145,7 @@ def validate(output, browser, assembly_provider):
         except SystemExit as error:
             report = json.loads((output / "validation.json").read_text(encoding="utf-8"))
             raise ValueError(f"Shared validation failed: {report.get('error', str(error))}") from error
+        return json.loads((output / "validation.json").read_text(encoding="utf-8"))
     finally:
         sys.argv = original
 
@@ -126,6 +161,7 @@ def qualified_baseline(snapshot, output, binding, *, require_same_source):
     if require_same_source:
         require(qualified["source_binding"] == binding,
                 "Model/checks/toolkit/environment changed; use topology tier and full checks")
+    return qualified
 
 
 def execute(args):
@@ -143,10 +179,17 @@ def execute(args):
         require(snapshot is not None, "Incremental work requires an explicitly tracked brief")
         binding = source_binding(root)
         if args.command == "verify":
-            qualified_baseline(snapshot, output, binding, require_same_source=True)
+            qualified = qualified_baseline(snapshot, output, binding, require_same_source=True)
+            report_bytes = (output / "validation.json").read_bytes()
+            report_hash = hashlib.sha256(report_bytes).hexdigest()
+            require(report_hash == qualified["validation_sha256"], "Validation report changed during handoff")
+            report = json.loads(report_bytes)
             result = {"event": "cadkit.revision_handoff", "status": "verified",
                       "revision": snapshot["identity"], "packaged": False,
-                      "validation_status": json.loads((output / "validation.json").read_text())["status"],
+                      "validation_status": report["status"],
+                      "change_summary": report.get("change_summary"),
+                      "validation_report": str(output / "validation.json"),
+                      "validation_report_sha256": report_hash,
                       "review_page": (output / "review.html").as_uri(),
                       "review_packet": str(output / "review-state.json"),
                       "review_packet_sha256": sha256(output / "review-state.json"),
@@ -162,7 +205,7 @@ def execute(args):
                         "Brief changed during handoff")
                 result["panel_action"] = "pass this verified result to cadReview.loadHandoff; stage pending, do not auto-apply"
             return result
-        scope, updates, prior_manifest = None, {}, None
+        scope, updates, prior_manifest, scalar_evidence = None, {}, None, None
         if args.command == "revise":
             if args.recover:
                 require(args.tier != "scalar", "Recovery requires topology/final tier and full browser checks")
@@ -212,10 +255,11 @@ def execute(args):
             model = importlib.import_module("model")
 
             def build():
+                nonlocal scalar_evidence
                 assembly = model.build()
                 require(assembly.revision == expected, "Model did not bind the current brief snapshot")
                 if scope is not None:
-                    check_scalar_scope(assembly, prior_manifest, baseline, scope)
+                    scalar_evidence = check_scalar_scope(assembly, prior_manifest, baseline, scope)
                 if prior_manifest is not None and output == baseline:
                     require({p["id"] for p in prior_manifest["parts"]} <= set(assembly.parts) and
                             {i["id"] for i in prior_manifest["instances"]} <= {i.id for i in assembly.instances},
@@ -241,7 +285,12 @@ def execute(args):
                     require(assembly.revision == expected, "Exported assembly snapshot changed")
                 return assembly
 
-            validate(output, args.browser, checked_assembly)
+            report = validate(output, args.browser, checked_assembly)
+            summary = change_summary(expected, snapshot if args.command == "revise" else None,
+                                     updates, report, scalar_evidence,
+                                     prior_manifest.get("revision") if prior_manifest is not None else None)
+            report["change_summary"] = summary
+            write_json(output / "validation.json", report)
             require(make_snapshot(json.loads(brief_path.read_text(encoding="utf-8"))) == expected,
                     "Brief changed during revision checks")
             require(source_binding(root) == binding, "Source or environment changed during revision checks")
@@ -251,7 +300,9 @@ def execute(args):
                      "validation_sha256": sha256(output / "validation.json")}
             write_json(state_path, state)
             result = {"event": "cadkit.revision_handoff", "status": "validated",
-                      "validation_status": json.loads((output / "validation.json").read_text())["status"],
+                      "validation_status": report["status"], "change_summary": summary,
+                      "validation_report": str(output / "validation.json"),
+                      "validation_report_sha256": state["validation_sha256"],
                       "revision": expected["identity"], "tier": getattr(args, "tier", "qualification"),
                       "recovery": bool(getattr(args, "recover", False)),
                       "affected": scope, "execution": "full conservative rebuild and all geometry/export/project checks",

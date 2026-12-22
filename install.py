@@ -76,7 +76,7 @@ def verified_package(root):
     return manifest, content
 
 
-def plan_install(root, destination, host, execution_mode=None):
+def plan_install(root, destination, host, execution_mode=None, *, check_conflicts=True):
     manifest, content = verified_package(root)
     destination = Path(destination).expanduser().absolute()
     check_path(destination)
@@ -104,13 +104,29 @@ def plan_install(root, destination, host, execution_mode=None):
         text = content[relative_path(template_name).as_posix()].decode("utf-8")
         for token, value in {
             "{{SKILL_PATH}}": Path(os.path.relpath(skill, target.parent)).as_posix(),
+            "{{SKILL_PROJECT_PATH}}": skill.as_posix(),
             "{{HOST_GUIDE}}": Path(os.path.relpath(guide, target.parent)).as_posix(),
+            "{{HOST_GUIDE_PROJECT_PATH}}": guide.as_posix(),
+            "{{SESSION_WORKSPACE}}": str(destination.resolve()),
             "{{EXECUTION_REQUEST}}": execution_mode,
         }.items():
             text = text.replace(token, value)
         if "{{" in text:
             raise ValueError(f"Unresolved adapter placeholder: {template_name}")
         plan[target] = text.encode("utf-8")
+    boundary = "Toolkit drift guard only; mutable files are not permission, approval or a sandbox."
+    for required in ("scripts/new_project.py", "scripts/foundation/cadkit/workspace.py"):
+        if skill / relative_path(required) not in plan:
+            raise ValueError(f"Package is missing required workspace binding resource: {required}")
+    workspace_contract = {
+        "schema_version": 1, "workspace": str(destination.resolve()),
+        "skill": str((destination / skill).resolve()), "profile": str((destination / profile).resolve()),
+        "profile_sha256": digest(plan[profile]),
+        "scaffold_sha256": digest(plan[skill / "scripts" / "new_project.py"]),
+        "guard_sha256": digest(plan[skill / "scripts" / "foundation" / "cadkit" / "workspace.py"]),
+        "boundary": boundary,
+    }
+    plan[skill / "scripts" / "workspace-binding.json"] = json_bytes(workspace_contract)
     plan[receipt] = json_bytes({
         "schema_version": 1,
         "toolkit": manifest["name"],
@@ -125,11 +141,13 @@ def plan_install(root, destination, host, execution_mode=None):
         "qualification": config["status"],
         "dependencies_installed": False,
         "host_configuration_changed": False,
+        "session_workspace": str(destination.resolve()),
+        "workspace_boundary": boundary,
     })
     for relative in (skill, *plan):
         target = destination / relative
         check_path(target)
-        if target.exists():
+        if check_conflicts and target.exists():
             raise FileExistsError(f"Installation conflict; nothing overwritten: {target}")
     return destination, skill, plan, execution_mode
 

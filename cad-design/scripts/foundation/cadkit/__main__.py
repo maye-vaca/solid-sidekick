@@ -9,13 +9,14 @@ from .errors import CadkitError, emit_error
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help"):
-        print("usage: python -m cadkit {status,doctor,fit} [options]\n"
+        print("usage: python -m cadkit {status,doctor,fit,execution} [options]\n"
               "  status  Read project revision, recorded gates and qualification freshness\n"
               "  doctor  Check the execution environment without repairing it\n"
-              "  fit     Record/list local empirical trials without changing a design")
+              "  fit     Record/list local empirical trials without changing a design\n"
+              "  execution  Explicit local observations/read coverage and continuation hints")
         return 0
     command, rest = argv[0], argv[1:]
-    if command not in ("status", "doctor", "fit"):
+    if command not in ("status", "doctor", "fit", "execution"):
         return emit_error(CadkitError(
             "unknown_command", f"Unsupported cadkit command: {command}",
             remediation="Use python -m cadkit --help.", exit_code=2),
