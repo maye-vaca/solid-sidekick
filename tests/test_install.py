@@ -160,7 +160,7 @@ class InstallerTests(unittest.TestCase):
                 self.assertEqual(event["status"], "awaiting_selection")
                 self.assertFalse(event["model_changed"])
                 page = Path(event["page"])
-                self.assertEqual(page, exploration / "interpretation-choice.html")
+                self.assertEqual(page, (exploration / "interpretation-choice.html").resolve())
                 markup = page.read_text(encoding="utf-8")
                 self.assertEqual(markup.count("<svg "), 2)
                 for label, title in (("A", "Closed outline"), ("B", "L-shaped outline")):

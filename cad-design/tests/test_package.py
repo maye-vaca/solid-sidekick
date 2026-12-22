@@ -231,8 +231,12 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(list(root.glob(".cad-starter-*")), [])
             self.assertEqual(list(project.parent.glob(".cad-starter-*")), [])
             result = self.run_cli(["-B", "-m", "cadkit", "doctor", "--json"], project)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(result.returncode, (0, 1), result.stdout + result.stderr)
             doctor = json.loads(result.stdout)
+            # Unverified dependency metadata is not a scaffold-copy failure.
+            self.assertEqual(doctor["status"], "needs_attention" if doctor["issues"] else "ready")
+            self.assertEqual(result.returncode, int(bool(doctor["issues"])), doctor)
+            self.assertEqual(doctor["runtime"]["source_errors"], [])
             self.assertEqual(Path(doctor["runtime"]["package_directory"]), project / "cadkit")
             for name, actual in doctor["runtime"]["source_binding"]["files"].items():
                 canonical = (ROOT / "scripts" / "foundation" / name

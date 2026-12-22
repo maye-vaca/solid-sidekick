@@ -201,13 +201,15 @@ for solid in wrong:
                 restored = json.loads(self.command(project, "-m", "cadkit.incremental", "verify"))
                 self.assertEqual(restored["status"], "verified")
             self.command(project, "-c", """
+import sys
+sys.modules.update({"scipy": None, "networkx": None})
 import json,trimesh,numpy as np,manifold3d as m
 from cadkit.validation import mesh_solid,boolean_volume
 for filename in ('output/parts/plate.stl','output/assembled/plate.stl'):
     mesh=trimesh.load_mesh(filename)
-    assert mesh.is_watertight and len(mesh.split())==1
-    assert np.allclose(mesh.bounds,[[0,0,0],[80,50,8]],atol=.0002)
     actual=mesh_solid(mesh)
+    assert mesh.is_watertight and len(actual.decompose())==1
+    assert np.allclose(mesh.bounds,[[0,0,0],[80,50,8]],atol=.0002)
     nominal=m.Manifold.cube((80,50,8))
     for x,y,r in ((9,11,2.5),(65,36,3)):
         nominal-=m.Manifold.cylinder(10,r,circular_segments=96).translate((x,y,-1))

@@ -143,6 +143,24 @@ class WorkspaceTests(unittest.TestCase):
                         self.run_script(script, arguments, cwd, False)
                         self.assertEqual(snapshot(root), before)
 
+    def test_foreign_windows_roots_fail_before_native_path_resolution(self):
+        with patch.object(guard.os, "name", "posix"), patch.object(guard, "Path") as native:
+            for value in (r"\root-relative", r"C:\absolute", r"C:drive-relative",
+                          r"\\?\C:\extended", r"\\host\share\project",
+                          r"\\?\UNC\host\share\project"):
+                with self.subTest(value=value), self.assertRaisesRegex(ValueError, "Windows host"):
+                    guard.checked_path(value)
+            native.assert_not_called()
+
+    def test_posix_absolute_roots_reach_native_path_validation(self):
+        with patch.object(guard.os, "name", "posix"):
+            for value in ("/tmp/project", "//tmp/project"):
+                with self.subTest(value=value), patch.object(
+                        guard, "Path", side_effect=RuntimeError("native validation")) as native:
+                    with self.assertRaisesRegex(RuntimeError, "^native validation$"):
+                        guard.checked_path(value)
+                    native.assert_called_once_with(value)
+
     def test_manifest_relocated_skill_paths_bind_both_creators_for_every_host(self):
         manifest, content = installer.verified_package(self.package)
         manifest = deepcopy(manifest)

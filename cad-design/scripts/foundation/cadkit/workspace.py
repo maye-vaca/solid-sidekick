@@ -50,6 +50,10 @@ def checked_path(value):
     if not raw or raw.startswith("\\\\.\\"):
         raise ValueError(f"Workspace paths must use ordinary explicit filesystem paths: {raw!r}")
     windows = PureWindowsPath(raw)
+    # Leading slashes retain native POSIX semantics, including the // form.
+    if (os.name != "nt" and not raw.startswith("/")
+            and (windows.drive or raw.startswith("\\"))):
+        raise ValueError("Windows drive or root-relative paths require a Windows host")
     if windows.drive and not windows.root:
         raise ValueError("Drive-relative paths are not supported")
     if windows.root and not windows.drive and os.name == "nt":
