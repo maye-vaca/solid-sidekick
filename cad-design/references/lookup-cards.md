@@ -10,6 +10,8 @@ this is deliberately not a second catalog/implementation.
 
 Generic workflow, no supplied shape or executable plan. Use approved
 interpreter/cwd and host capabilities; metadata never grants execution.
+Use exact bounded API lookup, not guessed SDK names/probes; inspect the
+relevant contract after an actual API failure.
 
 1. Resolve deliverable/consequential choices; reuse actual facts/delegation.
    If unresolved, show/inspect cheap checkpoint alternatives, ask and wait.

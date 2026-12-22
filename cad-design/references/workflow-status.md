@@ -82,6 +82,17 @@ The [complete public API](public-api.md) remains authoritative; explicit
 [drawings/checkpoint tools](drawing-production.md), [construction publication](construction-production.md),
 [optional viewer backend](viewer-backends.md), [optional Copilot CLI harness](cli-runner.md).
 Do not read the renderer/core implementation unless debugging an API failure.
+Use exact helper signatures/contracts instead of guessed SDK probes. A supported
+deterministic recipe can reduce geometry invention when its explicit inputs
+match the request; it does not waive independent validation or guarantee speed.
+An available link is not evidence that a workflow was read or followed.
+
+Separate a correct exported mesh from completed source/brief/manifest/review
+verification, actual browser qualification, user Apply and manufacturing consent.
+Keep required post-export checks; export-to-reply time alone does not identify
+waste or authorize stopping early. Measured adoption and remaining uncertainties
+belong in [native evidence](native-acceptance.md#observed-workflow-and-recipe-adoption),
+not inferred from optional execution-ledger availability.
 
 ## Intent and boundaries
 
