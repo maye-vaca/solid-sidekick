@@ -185,6 +185,31 @@ runpy.run_path(sys.argv[0], run_name='__main__')
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(doctor.main(["--json"]), 1)
 
+    def test_compact_retains_metadata_boundaries_and_refuses_issue_overflow(self):
+        output = io.StringIO()
+        with self.available(), contextlib.redirect_stdout(output):
+            self.assertEqual(doctor.main(["--compact"]), 0)
+        report = json.loads(output.getvalue())
+        self.assertLessEqual(len(output.getvalue()), 2000)
+        self.assertTrue(report["metadata_only"])
+        self.assertEqual(report["geometry_smoke"]["status"], "unverified")
+        self.assertFalse(report["browser"]["launch_verified"])
+        with self.available():
+            full = doctor.diagnose()
+        full["status"] = "needs_attention"
+        full["issues"] = ["Unabridged failure evidence " * 300]
+        output, error = io.StringIO(), io.StringIO()
+        with patch.object(doctor, "diagnose", return_value=full), \
+                contextlib.redirect_stdout(output), contextlib.redirect_stderr(error):
+            self.assertEqual(doctor.main(["--compact"]), 2)
+        self.assertEqual(output.getvalue(), "")
+        self.assertEqual(json.loads(error.getvalue())["error"]["code"], "compact_report_too_large")
+        self.assertIn("nothing truncated", error.getvalue())
+        output = io.StringIO()
+        with patch.object(doctor, "diagnose", return_value=full), contextlib.redirect_stdout(output):
+            self.assertEqual(doctor.main(["--json"]), 1)
+        self.assertEqual(json.loads(output.getvalue())["issues"], full["issues"])
+
     def test_invalid_json_arguments_use_structured_stderr_without_probing(self):
         output, error = io.StringIO(), io.StringIO()
         with patch.object(doctor, "diagnose") as probe, contextlib.redirect_stdout(output), \

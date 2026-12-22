@@ -19,7 +19,9 @@ there. The installer root is not a CAD project. Existing projects are reused.
 ```powershell
 python "<skill>\scripts\new_project.py" "<new project>"
 Set-Location "<new project>"
-python -B -m cadkit doctor --json
+python -B -m cadkit doctor --compact
+python -B -m cadkit status --compact
+python -B -m cadkit execution show
 ```
 
 Only an actual dependency finding/intentional change with permission justifies
@@ -32,6 +34,7 @@ Then `python -m cadkit.incremental qualify` once, with the actual approved
 No browser means geometry-only; metadata readiness is not a smoke/ABI pass.
 Checks: project `checks.py`, actual export reloads and required browser evidence.
 Read generated README first; advanced contracts stay in copied PROJECT_GUIDE.
+Execution plans/read records are optional metadata, not execution proof or permission.
 
 ## Revision
 

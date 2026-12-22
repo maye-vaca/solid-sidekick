@@ -16,6 +16,7 @@ All bundled paths are relative to this file.
 | Need | Read only what is needed next |
 | --- | --- |
 | Existing project orientation | [Status and operating safeguards](references/workflow-status.md#read-only-orientation); run `python -m cadkit status --json` from the project |
+| Compact continuation | [Opt-in execution state](references/execution-state.md); `python -B -m cadkit status --compact` and `doctor --compact` are read-only; recording plans/results is explicit and never authorizes execution or Apply |
 | Environment/setup diagnosis | [Host capabilities](references/host-capabilities.md), then `python -m cadkit doctor --json`; no automatic install/repair |
 | Physical trial feedback | [Local empirical fit log](references/public-api.md#local-empirical-fit-observations); observations do not revise nominal geometry |
 | Initial model | [Operating model](references/operating-model.md) and [workflow safeguards](references/workflow-status.md#detailed-workflow-load-before-modeling-revision-or-publication), then exact `initial-model` lookup before modeling |

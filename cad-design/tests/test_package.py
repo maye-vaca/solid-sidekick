@@ -222,7 +222,7 @@ class PackageTests(unittest.TestCase):
                 "cadkit/drawing.py", "cadkit/checkpoint.py", "drawing-settings.json",
                 "cadkit/construction.py", "cadkit/manufacturing.py", "cadkit/review_server.py", "serve_review.py",
                 "cadkit/__main__.py", "cadkit/status.py", "cadkit/doctor.py", "cadkit/errors.py",
-                "cadkit/fit.py", ".gitignore",
+                "cadkit/fit.py", "cadkit/execution.py", ".gitignore",
             }
             self.assertEqual(
                 {p.relative_to(project).as_posix() for p in project.rglob("*") if p.is_file()},
@@ -230,6 +230,17 @@ class PackageTests(unittest.TestCase):
             )
             self.assertEqual(list(root.glob(".cad-starter-*")), [])
             self.assertEqual(list(project.parent.glob(".cad-starter-*")), [])
+            result = self.run_cli(["-B", "-m", "cadkit", "doctor", "--json"], project)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            doctor = json.loads(result.stdout)
+            self.assertEqual(Path(doctor["runtime"]["package_directory"]), project / "cadkit")
+            for name, actual in doctor["runtime"]["source_binding"]["files"].items():
+                canonical = (ROOT / "scripts" / "foundation" / name
+                             if name.startswith("cadkit/") or name == "requirements.txt"
+                             else ROOT / "templates" / name)
+                self.assertEqual(actual, digest(project / name), name)
+                self.assertEqual(actual, digest(canonical), name)
+            self.assertFalse(doctor["geometry_smoke"]["executed"])
             result = self.run_cli([
                 "-B", "-c",
                 "from cadkit.geometry import (annular_groove_tool, blind_bore_tool, bolt_circle_positions, drill_point_bore_tool, box, counterbore_tool, countersink_tool, slot_tool, "
