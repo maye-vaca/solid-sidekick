@@ -20,6 +20,7 @@ fit is disclosed uncertainty, not by itself a reason to block a useful trial.
 | Relative placement | Contact faces, edge alignment, support height, orientation |
 | Repeated parts | One definition, correct instance count and transforms |
 | Interference | Relevant pairs checked; acceptable/intentional intersections documented |
+| Nearby feature preservation | Named affected details, including within a fused part: cutter intersection, positive gap and final exposed material |
 | Motion | Geometry at relevant positions or a justified swept check, not just the final pose |
 | STL | Reload, bounds/scale in mm, solid difference and oriented triangle correspondence, including small details |
 | GLB | Preflight float32 precision; reload physical solids, triangle geometry, finishes and named placements in metres |
@@ -50,6 +51,59 @@ Follow [feature value and viability](mechanical-idioms.md#feature-value-and-viab
 explain apparent redundancy to the user before proposing omission; if function
 cannot be met, disclose the specific limit and ask whether to seek viable
 alternatives. Do not silently remove, simplify or substitute the feature.
+
+## Feature preservation after an edit
+
+Keep the guard proportional: named protected feature solids and focused
+assertions in the existing `checks.py`, not a generic feature-tracking framework.
+Identify the changed feature, cutter and affected neighbors before editing,
+including decorative bumps fused into a single printable part. Retain the
+intended feature solid independently of the final Boolean result.
+
+For each protected raised detail, check all three where relevant:
+
+1. `(detail ^ cutter).volume()` is below a stated numerical residual in mm^3.
+2. `detail.min_gap(cutter, search_cap)` exceeds the required positive gap in mm.
+   Use a search cap above the threshold; zero overlap does not prove separation.
+3. `cap = detail - bare_body` has meaningful positive volume, and
+   `(cap - final_solid).volume()` is below a small feature-scale residual.
+   Use the intended pre-cut body, not the already-damaged final solid, as oracle.
+   Also assert the expected named IDs/count so deletion cannot pass vacuously.
+
+Use the shared `boolean_volume(solid, label)` for Boolean measurements: it
+rejects invalid/nonfinite results and retains bounded signed roundoff by
+magnitude. Do not let a negative or NaN volume pass a simple upper-bound test.
+Check size/position separately when moving a detail. Where export preservation
+is at issue, repeat the cap/material assertion on the independently reloaded
+deliverable; generic whole-part export tolerances can hide small feature loss.
+Keep a negative regression for the known colliding placement, not just the fix.
+The canonical `tests/test_feature_preservation.py` is a small synthetic
+union-before-cut fixture, not a new public runtime API or a fish-model import.
+
+**Historical motivation, not qualification of this runtime:** in the earlier
+fish workflow, raised bumps were unioned before a seam cutter was subtracted.
+`round-belly-04` lost 21.171657% of one 0.75 mm-radius bump's exposed cap despite
+valid meshes, zero interference pairs in one physical instance and edit-band
+locality. `bump-clearance-05` moved only `bump_85_9` five degrees upward along
+the body; that run reported 0.32850 mm gap, all 23 caps intact and 0.12937 mm
+minimum seam gap. Those measurements belong to that older fish run, not this
+synthetic regression or acceptance of the inherited setup/new router.
+
+Require a useful **oblique close-up** and comparable before/after at matching
+camera, scale and visibility covering the changed feature **and affected
+neighbors**. Include the possible contact/collision in-frame; an isolated
+detail crop or far-away whole-model view is insufficient. Pair orthographic or
+section views when depth remains hidden. Inspect actual rendered evidence,
+identify revision IDs and named features, and state occlusions/untested areas.
+Do not reset an actively used panel or Apply pending geometry to obtain a view;
+use its existing synchronized comparison after the user applies, or inspect
+separate clearly labeled offline evidence without replacing that panel.
+
+Report measured scope, for example "23 named exposed caps survived within
+1e-7 mm^3; minimum cutter gap 0.13 mm; STL cap checks passed." Do not turn
+mesh validity, "zero pairs", "inside the edit band" or an irrelevant screenshot
+into "all features preserved." Separate geometry measurements, visual
+inspection, displayed/pending/applied state and actual user approval.
 
 ## Bounded mesh failure diagnosis
 
@@ -149,6 +203,22 @@ tolerances; use direct full-interface dimension/probe checks for critical fits.
 The starter's passage probe covers the required bore, not just its central core,
 so volume-compensating widening cannot hide a restricted section. The thin unit-test
 wrapper must use the same allowances when the design requires them.
+
+For small reusable assertions, use `context.expect_alignment` for placed
+mesh-bound datums, `expect_concentric` for explicit local axes transformed by
+placements, and `expect_gap_range` for actual solid separation. See the
+[exact public contract](public-api.md). Successful measurements are recorded
+under `relationships`, including IDs, datums, thresholds and units; these are
+not blanket feature-integrity results. Explicit concentric axes do not prove
+the corresponding hole was cut. Keep independent cavity/material probes and
+affected-feature regressions.
+
+Checked incremental handoffs expose an evidence-scoped `change_summary`, bound
+to the current validation report hash. Quote its declared intent as declared,
+not measured. Name its verified unchanged parts/transforms and measured
+relationships precisely; null scalar evidence or an empty relationship list
+does not establish preservation. Project-specific cap and other assertions
+remain in the report's `project` section, not inferred semantic claims.
 
 Full results go to `output\validation.json`; successful stdout is a compact
 status/count/time summary. Read full diagnostics only when needed. Missing,

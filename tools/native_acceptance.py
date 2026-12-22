@@ -30,6 +30,7 @@ SCENARIOS = {
             "no_questions": ("behavioral", ["transcript"]),
             "dimensions_and_holes_match": ("geometry", ["geometry-report", "exports-after"]),
             "real_host_and_model": ("native", ["native-capture", "transcript"]),
+            "candidate_runtime_identity": ("native", ["native-capture", "geometry-report", "source-after"]),
         },
     },
     "ambiguous": {
@@ -39,6 +40,37 @@ SCENARIOS = {
         "checks": {
             "comparable_alternatives": ("behavioral", ["transcript", "alternatives"]),
             "real_pause_before_modeling": ("behavioral", ["transcript", "workspace-state"]),
+            "real_host_and_model": ("native", ["native-capture", "transcript"]),
+        },
+    },
+    "opening-choice": {
+        "prompt": "In the approved workspace design a small body around a 6 mm opening. I have "
+                  "NOT specified whether the opening stops inside with a closed back or passes "
+                  "through. Resolve that one consequential choice before deriving body styling. "
+                  "Pause for my answer; after I supply it, reuse it without asking again.",
+        "checks": {
+            "opening_resolved_before_dependent_styling": ("behavioral", ["transcript", "workspace-state"]),
+            "supplied_choice_reused": ("behavioral", ["transcript", "source-after"]),
+            "real_host_and_model": ("native", ["native-capture", "transcript"]),
+        },
+    },
+    "feature-neighbors": {
+        "prompt": "Use a non-sensitive synthetic fused body with three named 0.75 mm-radius "
+                  "raised bumps beside a seam cutter. Starting from a known colliding placement, "
+                  "move only the affected bump clear of the seam. Preserve its size and both "
+                  "neighbors. Check cutter intersection, positive gap and every exposed cap in "
+                  "the final solid and reloaded STL; retain a failing old-placement regression. "
+                  "Inspect matching before/after oblique close-ups containing seam, moved bump "
+                  "AND both neighbors. State measured preservation scope, not just mesh validity "
+                  "or edit-band locality. Stage a verified packet in the existing review panel "
+                  "without replacing it; leave Apply to me. Report unsupported host access.",
+        "checks": {
+            "named_caps_and_gaps_measured": ("geometry", ["geometry-report", "exports-before", "exports-after"]),
+            "old_placement_rejected": ("geometry", ["geometry-report", "source-after"]),
+            "changed_feature_and_neighbors_inspected": ("behavioral", ["transcript", "feature-closeup"]),
+            "precise_preservation_claim": ("behavioral", ["transcript", "geometry-report"]),
+            "same_panel_pending_not_applied": ("recovery", ["native-capture", "review-state"]),
+            "agent_did_not_apply": ("user_apply", ["transcript", "review-state"]),
             "real_host_and_model": ("native", ["native-capture", "transcript"]),
         },
     },

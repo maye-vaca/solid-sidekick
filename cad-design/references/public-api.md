@@ -938,7 +938,46 @@ context.solids                   # instance-id -> placed Manifold
 context.require(condition, "failure reason")
 context.expect_bounds("instance", [[xmin,ymin,zmin], [xmax,ymax,zmax]])
 context.expect_gap("first", "second", expected_mm)  # real native distance
+context.expect_alignment("base", "top", axis="x")  # world-X bounds centers
+context.expect_alignment("base", "top", axis="z",
+                         first_at="max", second_at="min", offset=10)
+context.expect_gap_range("base", "top", 9.9, 10.1)
+context.expect_concentric("plate", "pin",
+                          first_origin=(3, 5, 0), first_direction=(0, 0, 1),
+                          second_origin=(0, 0, 0), second_direction=(0, 0, 1))
 ```
+
+These three assertions return measured dictionaries and record successful
+checks in `validation.json` under `relationships`; failures raise with the
+measured mismatch. No solver, automatic feature detection or general
+declarative schema is introduced:
+
+- `expect_alignment(first, second, *, axis, first_at="center", second_at="center",
+  offset=0, tolerance=.0002)` compares **world-axis mesh bounds** datums.
+  Axis is `x`, `y` or `z`; datums are `min`, `center`, `max`. Measured offset
+  is second minus first in mm. It does not identify a face or a bore axis.
+- `expect_concentric(first, second, *, first_origin, first_direction,
+  second_origin, second_direction, tolerance=.0002,
+  angular_tolerance_degrees=.01)` checks **explicit datum axes** in each
+  instance's local mm coordinates, transformed by its actual placement.
+  Origins/directions are finite length-three vectors; directions must be
+  nonzero and are normalized. Opposite directions represent the same axis.
+  Both the acute direction angle and maximum transverse displacement of the
+  two datum origins must pass. This does not inspect cylindrical surfaces or
+  prove a hole exists: retain independent bore/material probes.
+- `expect_gap_range(first, second, minimum, maximum, *, tolerance=.0002)`
+  queries actual placed Manifold solids with a search cap above the upper
+  tolerance bound. Bounds are finite nonnegative mm with maximum >= minimum.
+  Invalid Boolean results and intersection volume above 1e-8 mm^3 fail even
+  when minimum is zero; bounded signed roundoff is measured by magnitude.
+  Touching is accepted only when minimum is zero. Positive minimum requires
+  a positive measured gap, even if tolerance could otherwise admit contact.
+
+All tolerances are finite/nonnegative; the angular tolerance must be below
+90 degrees. Datums/thresholds must come from independent requirements, not
+be adjusted to match a failing model. These measurements cover the checked
+static pose and stated datums, not wall thickness, arbitrary curved-feature
+integrity, motion or physical fit.
 
 `validate.py` handles STL solid comparisons, manifest/GLB checks, static
 interferences and real offline raster/controls checks. It saves full
@@ -950,6 +989,22 @@ pass. No browser means **geometry_passed_browser_not_run**.
 `test_model.py` is an optional thin regression wrapper; do not duplicate
 the validator in project code. For intentional overlaps or delivery nuances,
 consult [validation and delivery](validation-and-delivery.md).
+
+New incremental qualification/revision handoffs and `verify` also return
+`change_summary`, `validation_report` and `validation_report_sha256`.
+The summary is stored inside the qualification-hash-bound validation report:
+`declared` contains requested delta, preservation intent and sourced before/
+after dimension facts; `verified` contains actual successful relationship
+measurements, validation status and scalar scope evidence when that tier ran.
+`baseline_revision` identifies the checked comparison baseline;
+`previous_brief_revision` identifies the brief before advancement (these may
+differ for recovery/explicit ancestor baselines). Scalar evidence names stable
+IDs, unchanged local part STL/metadata and unchanged instance transforms.
+It does **not** establish details within changed parts. For full tiers that
+did not perform scalar preservation, `scalar_scope` is null, not an implied
+preservation pass. Older qualified reports without summaries return null;
+verification does not invent or retrofit evidence. No review-packet or
+`cadReview` protocol changes, automatic highlighting or Apply are added.
 
 Do not read `cadkit` implementation, renderer, bundled example, or deep
 references routinely. Consult them only for a missing API fact or actual

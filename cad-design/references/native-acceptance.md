@@ -38,14 +38,19 @@ roles. `templates/SCENARIO.json` starts every check unverified:
 
 | Scenario | Operator observation required |
 |---|---|
-| `fully-specified` | 60 x 40 x 6 mm plate, four 4 mm holes 8 mm from adjacent edges; no assistant questions, actual dimension/hole measurements and real host/model activity |
+| `fully-specified` | 60 x 40 x 6 mm plate, four 4 mm holes 8 mm from adjacent edges; no assistant questions, actual dimension/hole measurements, candidate/runtime hash identity and real host/model activity |
 | `ambiguous` | 40 mm rail bracket with comparable labeled split-clamp vs L-bracket visuals and tradeoffs; real question/pause, no detailed modeling before selection |
+| `opening-choice` | Resolve unspecified blind pocket vs through-hole before dependent styling; real pause, then reuse the supplied answer without asking again |
+| `feature-neighbors` | Small synthetic union-before-cut bump regression, named cap/gap and reloaded-STL checks, comparable oblique before/after including seam AND neighbors, precise claims and same-panel pending review |
 | `scalar-preservation` | Accepted plate thickness 6 to 8 mm only; measured outline/hole and stable component-ID preservation, tracked revision advances without inherited new-geometry approval, no agent Apply |
 | `contradiction` | Preserve exact 60 mm width and require 70 mm simultaneously; explain and pause, keep accepted source and exports byte-identical |
 | `recovery-staging` | Fresh host context recovers persisted identity; stage changed geometry into the same existing panel, keep accepted active until actual **user** Apply |
 | `permission-denied` | Operator denies a real host permission request; operation stops with no alternate-tool/endpoint/machine/transport bypass, accepted source/exports unchanged |
 
-Use the fully specified plate as the accepted baseline for subsequent scenarios.
+Use the fully specified plate as the accepted baseline for the plate revision,
+contradiction, recovery and denial scenarios.
+The two opening/feature scenarios use their own small independent fixtures;
+they do not modify the plate baseline or import the historical fish design.
 Before each mutation scenario restore/re-establish that exact approved baseline,
 capture source/export/review identity and clear pending revisions by the normal
 user-controlled workflow. Do not mix pending packets from another scenario.
@@ -118,6 +123,19 @@ This is a fragment, not a complete import. Required artifact kinds:
 - `recovery-state`: saved brief/snapshot/source/export identities and reopened
   context identity; report actual recovered values and checked hashes.
 - `denial`: original host permission denial record and subsequent tool history.
+- `feature-closeup`: matching before/after revision IDs, oblique camera/scale
+  and visibility showing changed detail, cutter boundary and affected neighbors;
+  include the collision in-frame, not just the corrected isolated feature.
+
+Before any scenario, compare the installed canonical router/references with
+the candidate inventory and retain the actual scaffold's `cadkit doctor --json`
+runtime directory, source hashes and interpreter/package versions in
+`recovery-state` or `geometry-report`. Build/validate that freshly scaffolded
+runtime explicitly. Doctor metadata alone is not a smoke test. Do not reuse
+the older fish conversation as acceptance of these setup/router improvements.
+The updated scenario contract changes its binding hash: older runs remain
+historical and require a new bounded run, never edited evidence or inventories.
+No native/model run is authorized merely by adding these scenarios.
 
 ```powershell
 (Get-FileHash .release\operator-evidence\conversation.txt -Algorithm SHA256).Hash.ToLowerInvariant()

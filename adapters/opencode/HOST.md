@@ -16,17 +16,20 @@ page for the first review is fine; the user still uses Load newer review for
 checked packets and chooses Apply. Do not substitute a remote workspace's file
 URL for a local downloadable file.
 
-If a direct `file://` navigation is denied, serve the output over a loopback
-HTTP server and open that URL instead:
+If direct access is denied, stop and report the host/access blocker. Do not
+switch transport to evade file permissions or DLP. Keep the existing review
+page and use verified packets there; a replacement page is not staging.
+
+For the first display only, an already approved loopback HTTP server is an
+optional delivery mode, not a denial workaround:
 - from a new project with the helper, run `python serve_review.py --port 0`
   (or `python -m cadkit.review_server --output "<output folder>"`);
 - the helper selects a free loopback port, prints the real URL, disables
   directory listings and opens the review page in the default browser;
 - confirm the server responds before telling the user it is ready, then stop
   the server after the user has the page.
-Loopback only: never bind the server to another interface. This also works when
-a managed device blocks browser reads of DLP-tagged files, because the browser
-fetches over loopback instead of reading the file directly.
+Loopback only: never bind the server to another interface. Do not strip DLP
+tags or infer policy approval from the server being technically reachable.
 
 Ollama serves a model; OpenCode provides agent tools. A localhost endpoint in
 a remote workspace is local to that workspace, not necessarily the user's

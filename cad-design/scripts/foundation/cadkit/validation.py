@@ -4,6 +4,7 @@ import argparse
 import importlib.util
 from itertools import combinations
 import json
+from numbers import Real
 import os
 from pathlib import Path
 import shutil
@@ -33,6 +34,13 @@ def boolean_volume(solid, label):
             f"{label}: invalid Boolean volume {value} mm^3")
     # Keep bounded signed roundoff in the measured error rather than allowing cancellation.
     return abs(value)
+
+
+def finite_number(value, label, *, minimum=None):
+    require(isinstance(value, Real) and not isinstance(value, (bool, np.bool_))
+            and np.isfinite(value), f"{label} must be a finite number")
+    require(minimum is None or value >= minimum, f"{label} must be at least {minimum}")
+    return float(value)
 
 
 def preflight_browser(executable):
@@ -71,6 +79,7 @@ class Context:
             item.id: assembly.parts[item.part_id].solid.transform(item.placement.matrix()[:3].tolist())
             for item in assembly.instances
         }
+        self.relationships = []
 
     @staticmethod
     def require(condition, message):
@@ -91,6 +100,87 @@ class Context:
         require(abs(actual-expected) <= tolerance,
                 f"{first}/{second}: gap {actual} mm, expected {expected} mm")
         return float(actual)
+
+    def expect_alignment(self, first, second, *, axis, first_at="center", second_at="center",
+                         offset=0, tolerance=.0002):
+        """Compare world-axis mesh bounds datums; not inferred faces or hole axes."""
+        require(isinstance(axis, str) and axis in ("x", "y", "z"), "Alignment axis must be x, y or z")
+        require(first_at in ("min", "center", "max") and second_at in ("min", "center", "max"),
+                "Alignment datums must be min, center or max bounds")
+        offset = finite_number(offset, "Alignment offset")
+        tolerance = finite_number(tolerance, "Alignment tolerance", minimum=0)
+        index = ("x", "y", "z").index(axis)
+
+        def datum(name, location):
+            low, high = self.placed[name].bounds[:, index]
+            return float((low + high) / 2 if location == "center" else
+                         low if location == "min" else high)
+
+        a, b = datum(first, first_at), datum(second, second_at)
+        actual = b - a
+        require(abs(actual - offset) <= tolerance,
+                f"{first}/{second}: {axis} bounds alignment offset {actual} mm, expected {offset} mm")
+        result = {"kind": "bounds_alignment", "first": first, "second": second, "axis": axis,
+                  "first_at": first_at, "second_at": second_at, "first_mm": a, "second_mm": b,
+                  "offset_mm": actual, "expected_offset_mm": offset, "tolerance_mm": tolerance}
+        self.relationships.append(result)
+        return result
+
+    def expect_concentric(self, first, second, *, first_origin, first_direction,
+                          second_origin, second_direction, tolerance=.0002,
+                          angular_tolerance_degrees=.01):
+        """Check explicit local datum axes after placement, not cylindrical surfaces."""
+        tolerance = finite_number(tolerance, "Axis distance tolerance", minimum=0)
+        angular = finite_number(angular_tolerance_degrees, "Axis angle tolerance", minimum=0)
+        require(angular < 90, "Axis angle tolerance must be less than 90 degrees")
+        instances = {item.id: item for item in self.assembly.instances}
+
+        def world_axis(name, origin, direction):
+            origin, direction = np.asarray(origin, dtype=float), np.asarray(direction, dtype=float)
+            require(origin.shape == (3,) and direction.shape == (3,) and
+                    np.isfinite(origin).all() and np.isfinite(direction).all(),
+                    f"{name}: axis origin/direction must have three finite coordinates")
+            length = np.linalg.norm(direction)
+            require(np.isfinite(length) and length > 0, f"{name}: axis direction must be nonzero and finite")
+            transform = instances[name].placement.matrix()
+            return transform[:3, :3] @ origin + transform[:3, 3], transform[:3, :3] @ (direction / length)
+
+        a, u = world_axis(first, first_origin, first_direction)
+        b, v = world_axis(second, second_origin, second_direction)
+        angle = float(np.degrees(np.arctan2(np.linalg.norm(np.cross(u, v)), abs(np.dot(u, v)))))
+        # Both datum offsets matter for slightly nonparallel lines; a crossing alone is insufficient.
+        distance = float(max(np.linalg.norm(np.cross(b - a, u)), np.linalg.norm(np.cross(b - a, v))))
+        require(angle <= angular and distance <= tolerance,
+                f"{first}/{second}: datum axes differ by {angle} degrees and {distance} mm")
+        result = {"kind": "datum_axis_concentricity", "first": first, "second": second,
+                  "first_origin_mm": a.tolist(), "first_direction": u.tolist(),
+                  "second_origin_mm": b.tolist(), "second_direction": v.tolist(),
+                  "offset_mm": distance, "angle_degrees": angle, "tolerance_mm": tolerance,
+                  "angular_tolerance_degrees": angular,
+                  "scope": "Explicit placed datum axes only; hole/surface geometry requires independent probes."}
+        self.relationships.append(result)
+        return result
+
+    def expect_gap_range(self, first, second, minimum, maximum, *, tolerance=.0002):
+        """Measure separation of placed solids; overlapping material is not a zero gap."""
+        minimum = finite_number(minimum, "Minimum gap", minimum=0)
+        maximum = finite_number(maximum, "Maximum gap", minimum=minimum)
+        tolerance = finite_number(tolerance, "Gap tolerance", minimum=0)
+        cap = maximum + tolerance + 1
+        require(np.isfinite(cap) and cap > maximum + tolerance, "Gap search cap must exceed the upper bound")
+        a, b = self.solids[first], self.solids[second]
+        overlap = boolean_volume(a ^ b, f"Gap range {first}/{second}")
+        require(overlap <= 1e-8, f"{first}/{second}: overlapping material {overlap} mm^3 is not clearance")
+        actual = float(a.min_gap(b, cap))
+        require(minimum == 0 or actual > 0, f"{first}/{second}: positive clearance required")
+        require(minimum - tolerance <= actual <= maximum + tolerance,
+                f"{first}/{second}: gap {actual} mm outside [{minimum}, {maximum}] mm")
+        result = {"kind": "solid_gap_range", "first": first, "second": second,
+                  "gap_mm": actual, "minimum_mm": minimum, "maximum_mm": maximum,
+                  "tolerance_mm": tolerance, "intersection_mm3": overlap,
+                  "intersection_residual_limit_mm3": 1e-8}
+        self.relationships.append(result)
+        return result
 
     def check_interferences(self, allowed=()):
         allowed = {frozenset(pair) for pair in allowed}
@@ -591,7 +681,8 @@ def main(*, _assembly_provider=None):
         report = {
             "status": "passed" if args.browser else "geometry_passed_browser_not_run",
             "revision": validate_snapshot(context.assembly.revision) if context.assembly.revision is not None else None,
-            "project": project, "parts": len(context.local), "instances": len(context.placed),
+            "project": project, "relationships": context.relationships,
+            "parts": len(context.local), "instances": len(context.placed),
             "preview": preview, "validation_started_at": validation_started_at,
             "exports": exports, "interference": interference, "browser": browser,
             "limits": "Mesh/static-pose checks, not manufacturing fit, strength or motion certification.",

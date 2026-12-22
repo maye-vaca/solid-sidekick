@@ -26,6 +26,25 @@ If measurements are not yet available, offer a reversible visual envelope and
 identify the values that must be checked before an interface can be finalized.
 Do not invent mating-hole patterns, material strength or fit allowances.
 
+### Consequential opening choice
+
+Before styling around an opening, establish whether it stops inside the body
+(blind pocket, with a solid back wall) or passes all the way through. This
+changes topology, depth, wall thickness and dependent proportions; it is not an
+incidental presentation assumption. If genuinely unspecified, ask one plain
+question, optionally with comparable material/void sections, then wait before
+deriving dependent styling or building detailed geometry.
+
+Reuse a choice already supplied by the user, a sourced retained decision or
+explicit delegation. Do not re-ask merely because the vocabulary differs:
+"closed back" already excludes a through passage. Record the choice/source
+under a stable blocking decision ID, then derive depth/back wall and check the
+actual void and remaining material. An unresolved record uses
+`status: awaiting_choice`, `blocks_modeling: true`, `selected_option: null`;
+the runtime gate only enforces recorded choices, not natural-language intent.
+For accepted models, keep accepted files unchanged while asking; submit the
+selected decision through the existing topology revision path.
+
 ## B. Provenance and coordinates
 
 The starter brief has numeric `dimensions` entries containing `value`, `unit`,
@@ -146,7 +165,10 @@ For "move this rail on top, flush with the left edge":
 4. Derive its outside face position from the platform edge.
 5. Update the brief and relevant geometry/placement.
 6. Check actual bounds, contact and remaining clearance.
-7. Regenerate and show the affected view.
+7. Check nearby features, then inspect comparable before/after views including
+   an oblique close-up of both the changed feature and its affected neighbors.
+   Do not crop away a cutter/detail collision. Use the same camera and scale;
+   name the visible scope and any occluded/unchecked areas.
 
 Use concise summaries of what changed, not a narration of tool calls.
 

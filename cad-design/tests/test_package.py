@@ -320,6 +320,9 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(report["status"], "passed" if os.environ.get("CADKIT_BROWSER") else
                              "geometry_passed_browser_not_run")
             self.assertEqual(report["exports"]["stls_reloaded"], 8)
+            self.assertEqual(len(report["relationships"]), 7)
+            self.assertEqual({item["kind"] for item in report["relationships"]},
+                             {"bounds_alignment", "datum_axis_concentricity", "solid_gap_range"})
             trial = root / "trial.json"
             trial.write_text(json.dumps({
                 "id": "riser-01", "printer": "Fictional printer",

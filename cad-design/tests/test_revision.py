@@ -37,6 +37,26 @@ def fixture(source):
 
 
 class RevisionTests(unittest.TestCase):
+    def test_opening_choice_blocks_dependent_build_but_reuses_supplied_selection(self):
+        source = brief()
+        source["decisions"] = {"opening": {
+            "status": "awaiting_choice", "blocks_modeling": True,
+            "selected_option": None, "source": "Fixture opening depth is genuinely unspecified"}}
+        original = deepcopy(source)
+        with self.assertRaisesRegex(ValueError, "Unresolved modeling"):
+            require_modeling_ready(source)
+        self.assertEqual(source, original)
+        for selected in ("Blind pocket with closed back", "Through-hole"):
+            with self.subTest(selected=selected):
+                resolved = deepcopy(source)
+                resolved["decisions"]["opening"].update(
+                    status="selected", selected_option=selected,
+                    source="Fixture user already supplied this opening choice")
+                require_modeling_ready(resolved)
+                next_revision = advance_revision(resolved, "style-02", "Resolved dependent styling")
+                self.assertEqual(next_revision["decisions"], resolved["decisions"])
+                require_modeling_ready(next_revision)
+
     def test_new_history_is_order_independent_without_rewriting_existing_history(self):
         source = brief()
         choice = {"status": "selected", "blocks_modeling": True,

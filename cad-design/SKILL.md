@@ -42,6 +42,8 @@ implementation only when debugging an API failure.
   a time; unresolved scope, contradictory constraints or geometry choices mean
   stop and wait. Use cheap labeled alternatives when useful, inspect every
   pictured choice, and end the turn pending selection or explicit delegation.
+  Resolve an unspecified blind pocket versus through-hole before dependent
+  styling; reuse a supplied choice instead of asking again.
   Recorded gates detect only recorded decisions, not unrecorded ambiguity.
 - Record dimension units/source/status; resolve directions against explicit axes,
   not the camera. Preserve fixed features, dependent geometry and decision IDs.
@@ -52,9 +54,15 @@ implementation only when debugging an API failure.
 - Before publication, follow tracked snapshot/qualification safeguards. Never
   requalify changed geometry under a reused revision ID. Never omit requirements,
   features or skipped checks silently; ask before removing a requirement.
+  Check named affected features, including details fused into one part, against
+  cutters and the final solid. Mesh validity/edit-band locality is not feature
+  integrity. Inspect comparable oblique close-ups of the change AND neighbors;
+  scope preservation claims to measured evidence. See [validation](references/validation-and-delivery.md#feature-preservation-after-an-edit).
 - Preview is not validated or approved. Verify actual exports and handoff, report
   exported/checked/displayed/pending/applied separately. Packet loading only
   stages pending geometry: **only the user chooses Apply**. No auto-Apply.
+  Reuse the existing `review.html` panel and verify its pending identity/state;
+  missing host transport is a blocker, not permission to reopen/replace it.
 - In-memory solids are not exported files. After part removals/renames, use a
   new output directory unless obsolete manifest-owned STL cleanup is verified.
   Any cleanup must leave unrelated files intact and preserve prior revisions;

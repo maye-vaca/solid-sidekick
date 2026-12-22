@@ -15,8 +15,9 @@ The skill is the single source of design, revision and validation behavior.
 Before modeling or resuming, read the prototype and assembly evidence policy in the [operating model]({{SKILL_PATH}}/references/operating-model.md); retain it across model/session changes.
 Read [the installed host guide]({{HOST_GUIDE}}) and
 [capability contract]({{SKILL_PATH}}/references/host-capabilities.md) before execution.
-When the host has no in-app canvas, open generated review pages in the default
-browser; if `file://` is denied, use the host guide's loopback-server fallback.
+When the host has no in-app canvas, use the approved browser for first display.
+Reuse that page for checked pending revisions; missing access or transport is
+a host blocker, not permission to reopen/replace it or evade a denial.
 Use actual approved tools; stop denied operations without bypasses.
 After a compaction/resume, check the current brief, validation result and last
 command before continuing the recorded next experiment. Keep observations and

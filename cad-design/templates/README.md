@@ -71,6 +71,16 @@ Keep the shared export/viewer machinery in `cadkit` unchanged. The optional
 `python -m unittest -v` command runs the thin project regression wrapper.
 This starter does not automatically advance beyond the `concept` stage.
 
+The starter records bounds alignment, explicit placed datum-axis concentricity
+and solid gap-range checks under `validation.json`'s `relationships`. These
+small `Context.expect_alignment`, `expect_concentric` and `expect_gap_range`
+helpers return measured results or raise on a failed contract. Alignment uses
+world X/Y/Z mesh bounds (`min`, `center`, `max`); concentricity uses supplied
+part-local axis origins/directions transformed by placements, not detected
+holes. Keep the starter's independent bore/material probes. Gap ranges use mm,
+reject meaningful overlap, and require positive separation for positive
+minimums. They do not prove arbitrary feature integrity, motion or physical fit.
+
 ## Unresolved shape choices
 
 Before first publication, use the brief's optional `decisions` map for explicit
@@ -81,6 +91,11 @@ checks readiness before solids; preview, qualification and tracked export also
 guard publication. Unknown nonblocking presentation/material does not freeze
 a visual concept. Guards cannot detect unrecorded ambiguity or authenticate
 claimed user approval.
+
+Resolve a genuinely unspecified blind pocket versus through-hole before
+deriving dependent styling, wall thickness or proportions. Reuse an already
+supplied choice (for example "closed back") or explicit delegation; no repeat
+question is needed. Keep the choice/source under a stable decision ID.
 
 While a shape is unselected, show lightweight A/B sections, ask one question
 and end the turn; do not build a provisional detailed model. After selection,
@@ -178,6 +193,16 @@ Do not run separate `model.py`/`validate.py` calls around each correction or
 requalify the unchanged baseline. Scalar admission requires unchanged source
 and declared dependencies; it checks unlisted geometry/finishes/placements.
 All geometry is conservatively rebuilt/checked, not partially cached.
+
+Successful incremental handoffs include `change_summary` and the bound
+`validation_report` path/SHA256. `declared` records requested changes,
+preservation intent and sourced before/after dimensions. `verified` records
+successful relationship measurements plus scalar-only named unchanged
+part-STL/metadata and transforms. Neither declared intent nor changed-part
+ownership establishes that internal details survived. Full tiers have null
+scalar evidence; older qualified reports may have no summary. The comparison
+baseline and pre-advance brief identities are explicit. This adds no viewer
+highlighting or automatic staging/Apply.
 
 For code/topology changes, edit `model.py` and directly related independent
 checks first; retain the old brief/exports. Then use:
@@ -303,11 +328,26 @@ is published only after every browser check passes. Neither a static
 interference pass nor visual plausibility establishes functional motion,
 physical fits or load capacity.
 
+For an edit near existing details, keep named protected feature solids in
+`checks.py`, including details fused into one part. Check cutter intersection,
+required positive gap and exposed-cap survival (`cap = detail - bare_body`,
+then measure `cap - final_solid`) where relevant. Require expected IDs/count
+and a meaningful cap volume so deletion cannot pass. Repeat focused material
+checks on reloaded exports when preservation is at issue. Mesh validity,
+zero instance pairs or edit-band locality do not establish feature integrity.
+Inspect comparable before/after plus an oblique close-up of the changed feature
+AND affected neighbors; do not crop out the possible collision. State named
+measured scope and uninspected areas rather than "all features preserved."
+
 ## Review page access
 
-If a browser reports that `output\review.html` is not readable, the export is
-being blocked by `file://` permissions or an endpoint DLP policy. Serve the
-output over loopback instead:
+If `output\review.html` is unreadable, report the actual access error without
+guessing its cause. A permission/DLP denial stops that operation; do not strip
+tags, weaken security or switch transport to evade it. Keep an existing panel
+and its state; an unreadable page is not evidence that a revision was staged.
+
+For an initial display only, when loopback serving is already approved and no
+denial is being bypassed, the optional helper is:
 
 ```powershell
 python serve_review.py
@@ -318,8 +358,8 @@ in the default browser, and runs until Ctrl+C. Use the printed URL. The same
 server is available as `python -m cadkit.review_server`. Generated files now
 inherit the project folder's ACL, so direct access should also work after a
 fresh export. This is account-independent: no username is hardcoded. Do not
-strip DLP tags. If direct `file://` access is required, ask IT to allowlist the
-project folder.
+strip DLP tags. Missing access requires host/IT resolution, not an automatic
+transport retry. The server is not a revision-staging fallback.
 
 ## Outputs
 
@@ -369,17 +409,19 @@ pointer interactions defer application. Reloading a known older snapshot is
 blocked. These are offline snapshots, not a live file watcher or validation UI.
 The existing `viewer.html` remains available for single-revision review.
 
-Compact `verify` emits the checked review URL and packet file hash. A host that
-can fetch local files can read `review-state.json` relative to `review_page`,
-check its exact bytes against `review_packet_sha256`, and pass the decoded JSON
-to `cadReview.load(...)` in the same page. Alternatively
-`verify --include-packet` emits `review_packet_data` for direct data transport;
+Compact `verify` emits the checked review URL and packet file hash.
+`verify --include-packet` emits exact `review_packet_json` bytes for direct
+checked transport to `cadReview.loadHandoff(result)` in the existing page;
 packets contain geometry and can be large, so do not dump them into chat.
 Open `review_page` once and retain the actual host panel handle.
 Confirm `cadReview.getState().pending` matches `result.revision`; do not
 reload/navigate, inject custom buttons, or call `apply()` for the user.
+Keep active identity, camera, selection and visibility unchanged while staging.
+Do not fetch local files or weaken browser security to transport the packet.
 Without host JavaScript access, verify and use **Load newer review** with the
-emitted `review_packet` path. Report pending separately from applied; neither
+emitted `review_packet` path. Missing panel access/transport is a host blocker,
+not permission to replace/reopen a page or claim an unobserved pending state.
+Report pending separately from applied; neither
 means user approval. Python writes/verifies packets but cannot control app
 canvases. These commands do not package or claim a speedup.
 

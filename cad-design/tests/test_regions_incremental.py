@@ -465,6 +465,23 @@ class IncrementalTests(unittest.TestCase):
             self.assertEqual(result["affected"]["transforms"], ["top"])
             self.assertFalse(result["packaged"])
             self.assertEqual(result["validation_status"], "geometry_passed_browser_not_run")
+            summary = result["change_summary"]
+            self.assertEqual(summary["declared"]["preserve"], ["dimensions.width"])
+            self.assertEqual(summary["declared"]["dimension_updates"]["gap"]["before"]["value"], 32)
+            self.assertEqual(summary["declared"]["dimension_updates"]["gap"]["after"]["value"], 40)
+            self.assertEqual(summary["baseline_revision"], summary["previous_brief_revision"])
+            self.assertEqual(summary["baseline_revision"], make_snapshot(json.loads(original_brief))["identity"])
+            preserved = summary["verified"]["scalar_scope"]
+            self.assertEqual(preserved["unchanged_part_stl_and_metadata"], ["plate"])
+            self.assertEqual(preserved["unchanged_instance_transforms"],
+                             ["base", "standoff_1", "standoff_2", "standoff_3", "standoff_4"])
+            relations = summary["verified"]["relationships"]
+            self.assertEqual({entry["kind"] for entry in relations},
+                             {"bounds_alignment", "datum_axis_concentricity", "solid_gap_range"})
+            self.assertEqual(next(entry["gap_mm"] for entry in relations if entry["kind"] == "solid_gap_range"), 40)
+            report_path = project / "output" / "validation.json"
+            self.assertEqual(result["validation_report_sha256"], hashlib.sha256(report_path.read_bytes()).hexdigest())
+            self.assertEqual(json.loads(report_path.read_bytes())["change_summary"], summary)
             verify_export(make_snapshot(source), project / "output", require_validation=True)
             self.cli(project, "verify")
             handoff = json.loads(self.cli(project, "verify", "--include-packet").stdout)
@@ -474,7 +491,41 @@ class IncrementalTests(unittest.TestCase):
                              (project / "output" / "review-state.json").read_bytes().decode("utf-8"))
             self.assertEqual(handoff["review_page"], (project / "output" / "review.html").as_uri())
             self.assertEqual(handoff["revision"]["id"], "gap-corrected")
+            self.assertEqual(handoff["change_summary"], summary)
+            self.assertEqual(handoff["validation_report_sha256"], result["validation_report_sha256"])
             self.assertFalse(list(project.rglob("*.zip")))
+
+    def test_summary_is_bound_to_validation_and_not_inferred_for_older_reports(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = new_project.create_project(Path(directory) / "project")
+            self.cli(project, "qualify")
+            output = project / "output"
+            report_path = output / "validation.json"
+            report = json.loads(report_path.read_bytes())
+            self.assertIsNone(report["change_summary"]["verified"]["scalar_scope"])
+            self.assertEqual(report["change_summary"]["declared"]["dimension_updates"], {})
+            qualified = (output / "incremental-state.json").read_bytes()
+            report["change_summary"]["verified"]["scalar_scope"] = {"unmeasured_feature": "preserved"}
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            self.cli(project, "verify", success=False)
+            del report["change_summary"]
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            state = json.loads(qualified)
+            state["validation_sha256"] = hashlib.sha256(report_path.read_bytes()).hexdigest()
+            (output / "incremental-state.json").write_text(json.dumps(state), encoding="utf-8")
+            handoff = json.loads(self.cli(project, "verify").stdout)
+            self.assertIsNone(handoff["change_summary"])
+
+    def test_summary_distinguishes_ancestor_baseline_from_failed_previous_brief(self):
+        baseline = make_snapshot(brief())
+        failed = make_snapshot(advance_revision(baseline["brief"], "failed", "Failed shape"))
+        repaired = make_snapshot(advance_revision(failed["brief"], "repaired", "Repair shape"))
+        summary = incremental.change_summary(
+            repaired, failed, {}, {"status": "passed", "relationships": []}, None, baseline["identity"])
+        self.assertEqual(summary["baseline_revision"], baseline["identity"])
+        self.assertEqual(summary["previous_brief_revision"], failed["identity"])
+        self.assertIsNone(summary["verified"]["scalar_scope"])
+        self.assertEqual(summary["declared"]["dimension_updates"], {})
 
     def test_changed_source_stale_exports_missing_scope_and_full_tier_without_browser_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -665,6 +716,7 @@ class IncrementalTests(unittest.TestCase):
                 self.assertEqual(report["status"], "passed")
                 self.assertEqual(report["browser"]["status"], "passed")
                 self.assertEqual(report["instances"], 7)
+                self.assertIsNone(report["change_summary"]["verified"]["scalar_scope"])
                 self.assertEqual(json.loads((project / "design_brief.json").read_text())["revision"]["dependencies"],
                                  dependencies)
                 self.cli(project, "verify", "--include-packet")
@@ -688,7 +740,7 @@ class IncrementalTests(unittest.TestCase):
                 page.wait_for_function("cadReview.getState().view && !cadReview.getState().blocked")
                 page.frame(name="current").wait_for_function("typeof initialized!=='undefined' && initialized")
                 page.frame(name="current").evaluate(
-                    "yaw+=.2;zoom=1.3;parts[0].visible=false;parts[0].checkbox.checked=false;draw()")
+                    "yaw+=.2;zoom=1.3;parts[0].visible=false;parts[0].checkbox.checked=false;selection(1);draw()")
                 page.wait_for_function("cadReview.getState().view.camera.zoom===1.3")
                 camera = page.evaluate("cadReview.getState().view.camera")
                 visibility = page.evaluate("cadReview.getState().view.visibility")
@@ -720,8 +772,12 @@ class IncrementalTests(unittest.TestCase):
                 state = page.evaluate("cadReview.getState()")
                 self.assertEqual(state["revision"]["id"], "initial")
                 self.assertEqual(state["pending"], handoff["revision"])
-                self.assertEqual(state["view"]["camera"], camera)
-                self.assertEqual(state["view"]["visibility"], visibility)
+                self.assertEqual(state["view"], before["view"])
+                self.assertTrue(page.locator("#apply").is_enabled())
+                self.assertEqual(page.frame(name="current").evaluate("model.reviewIdentity"),
+                                 before["revision"]["brief_sha256"])
+                self.assertEqual(len(browser.contexts[0].pages), 1)
+                self.assertEqual(page.url, (project / "output" / "review.html").as_uri())
                 bad = deepcopy(handoff)
                 bad["review_packet_sha256"] = "0"*64
                 with self.assertRaises(Error):
