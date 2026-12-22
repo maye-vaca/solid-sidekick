@@ -66,7 +66,9 @@ Publication requires current source/environment/brief/export qualification,
 an actual browser pass, coherent plan identity/inventory and at least one
 translation checked against previously introduced obstacles. Each moving
 solid's convex swept envelope must not intersect those obstacles; every
-declared assembled pose must also have no positive-volume interference.
+declared assembled pose must also have no interference beyond the 1e-6 mm^3
+numerical allowance. Each step records its maximum measured overlap, including
+roundoff, and this threshold. Invalid/nonfinite Boolean results fail explicitly.
 This would reject the jig's intersecting wider bridges before a guide is emitted.
 
 Convex envelopes are conservative for nonconvex parts: they can falsely block a
@@ -86,10 +88,21 @@ Retain physical fit, tolerances, fastening/tool access and force uncertainties.
 `guide.html`, `parts.csv`, `assembly.html`, `review.html`,
 `review-state.json`, `review-handoff.json` and `construction-state.json` all
 refer to the same revision. Recording adds `assembly.webm`, final-frame PNG
-and decoded video metadata. The recording uses the shared lightweight renderer,
+and decoded video metadata, plus `presentation-checks.json`. The recording uses the shared lightweight renderer,
 four seconds per step, no sound and no new geometry builder.
 Open `assembly.html` and choose **Play assembly**. Its public
 `cadConstructionPresentation.start()` also supports approved isolated recording.
+
+Before recording, a separate unrecorded browser page samples each step's start, midpoint and
+near-end, plus the exact final pose. It checks introduction visibility by
+physical instance ID (including region surfaces), finite uploaded pose data,
+agreement with plan translations and shader depth clipping. The depth range
+covers the declared motion extent, including large symmetric offsets.
+`cadConstructionPresentation.seek(seconds)` exposes the same pose renderer for
+bounded checks before playback starts; it does not change the plan. Samples
+are recorded with the artifacts, not inserted into the animation. No-browser generation does not establish a
+browser/presentation pass. These checks do not prove that every tiny component
+occupies a visible pixel in a fully framed scene, or that captions are mechanically true.
 
 The construction receipt binds exact plan/source/export/artifact bytes; it
 is integrity evidence, not authentication or professional approval. Verification

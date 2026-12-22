@@ -7,10 +7,13 @@ import sys
 import tempfile
 import unittest
 
-from test_revision import ROOT
+from test_revision import ROOT, brief
 import new_project
-from cadkit.construction import check_steps, generate, storyboard, validate_plan, verify
+from cadkit import Assembly, Instance, Part, Placement, VisualRegion
+from cadkit.construction import check_presentation, check_steps, generate, storyboard, validate_plan, verify
 from cadkit.geometry import box, cylinder
+from cadkit.review import read_packet
+from cadkit.revision import make_snapshot
 
 
 def step(name, moving, start=(0, 0, 0), end=(0, 0, 0)):
@@ -19,6 +22,68 @@ def step(name, moving, start=(0, 0, 0), end=(0, 0, 0)):
 
 
 class ConstructionTests(unittest.TestCase):
+    def test_small_assembly_interference_is_not_hidden(self):
+        solids = {"plate": box(4, 4, .1) - cylinder(.48, .3).translate((2, 2, -.1)),
+                  "pin": cylinder(.5, 1).translate((2, 2, -.45))}
+        with self.assertRaisesRegex(ValueError, "assembly pose interference"):
+            check_steps({"steps": [step("place", ["plate", "pin"])]}, solids)
+
+    @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for presentation checks")
+    def test_introduction_ids_display_names_and_far_motion_have_valid_rendered_poses(self):
+        from playwright.sync_api import Error, sync_playwright
+
+        assembly = Assembly("Presentation fixture", "+Z up", revision=make_snapshot(brief()))
+        assembly.add_part(Part("block", box(10, 10, 10), "Shared display name",
+                               "Concept", "#8fc5e8"))
+        assembly.add_instance(Instance("base", "block"))
+        assembly.add_instance(Instance("constructor", "block", Placement((30, 0, 0))))
+        plans = [
+            [step("place", ["base"]), step("lower", ["constructor"], (0, 0, 20))],
+            [step("lower-start", ["base"], (0, 0, -1000), (0, 0, -1000)),
+             step("upper-start", ["constructor"], (0, 0, 1000), (0, 0, 1000)),
+             step("raise", ["base"], (0, 0, -1000)),
+             step("lower", ["constructor"], (0, 0, 1000))],
+        ]
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            app = pw.chromium.launch(executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                                     args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                for regions in (False, True):
+                    if regions:
+                        assembly.parts["block"] = Part(
+                            "block", box(10, 10, 10), "Shared display name", "Concept", "#8fc5e8",
+                            visual_regions=(VisualRegion("accent", "Accent", "#deb478", (0, 1)),))
+                    output = assembly.export(Path(directory) / ("regions" if regions else "plain"))
+                    scene = read_packet(output / "review-state.json")["current"]["scene"]
+                    for steps in plans:
+                        plan = {"steps": steps, "title": "Synthetic poses", "revision": {"id": "test"}}
+                        path = Path(directory) / "assembly.html"
+                        path.write_text(storyboard(scene, plan), encoding="utf-8")
+                        page = app.new_page()
+                        page.goto(path.as_uri())
+                        result = check_presentation(page, plan)
+                        self.assertEqual(len(result["samples"]), len(steps) * 3 + 1)
+                        for seconds in ("NaN", "Infinity", "-1", str(len(steps) * 4 + 1)):
+                            with self.subTest(seconds=seconds):
+                                with self.assertRaisesRegex(Error, "Seek requires"):
+                                    page.evaluate(f"cadConstructionPresentation.seek({seconds})")
+                        first = result["samples"][0]["parts"]
+                        self.assertEqual({p["id"] for p in first if p["visible"]}, {"base"})
+                        if len(steps) == 4:
+                            original_span = page.evaluate("span")
+                            page.evaluate("span=1")
+                            with self.assertRaisesRegex(ValueError, "Invalid assembly presentation"):
+                                check_presentation(page, plan)
+                            page.evaluate("(value)=>span=value", original_span)
+                            page.evaluate("cadConstructionPresentation.seek(0)")
+                        page.evaluate("parts.find(p=>(p.physical_instance_id||p.name)==='constructor').visible=true")
+                        page.evaluate("cadConstructionPresentation.seek=()=>{}")
+                        with self.assertRaisesRegex(ValueError, "Invalid assembly presentation"):
+                            check_presentation(page, plan)
+                        page.close()
+            finally:
+                app.close()
+
     @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for motion depth checks")
     def test_storyboard_large_positive_and_negative_depth_stays_visible(self):
         import math
@@ -135,6 +200,8 @@ class ConstructionTests(unittest.TestCase):
                               browser=Path(os.environ["CADKIT_BROWSER"]))
             self.assertEqual(verify(project, plan_path, output)["revision"], identity)
             self.assertGreater((output / "assembly.webm").stat().st_size, 1000)
+            samples = json.loads((output / "presentation-checks.json").read_text())["samples"]
+            self.assertEqual(len(samples), len(plan["steps"]) * 3 + 1)
             self.assertNotIn(b"\r\r\n", (output / "parts.csv").read_bytes())
             self.assertIn(identity["brief_sha256"], (output / "guide.html").read_text())
             self.assertIn(",6,", (output / "parts.csv").read_text())
