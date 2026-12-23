@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "opencode_version": "1.19.5",
+  "ollama_version": "0.40.25",
+  "endpoint": "http://127.0.0.1:11434",
+  "model": "qwen3.8:27b",
+  "model_digest": "aaee06c39dcf2437cde036998d960e1fc1494b8191be7cc9657d01e509097813",
+  "context": 32768,
+  "output": 8192,
+  "python_version": "3.12.10",
+  "packages": {
+    "manifold3d": "3.5.4",
+    "numpy": "2.5.2",
+    "trimesh": "5.2.0"
+  },
+  "historical_platform": "Windows ARM64",
+  "historical_git_head": "11b94b56c9f64782d009d8f57bd3cedf1070ca4f",
+  "historical_full_source_binding": "da6511af1e6e56c002cba097f762cf3bcbccec542df6fc461ff1bdfad59d3e40",
+  "historical_native_candidate_binding": "d2be221477603ff956d71467406f98576933ebdb3cbe93e74f8fdd4c336ce019",
+  "historical_backend_split": "First two cases used Ollama0.40.23; remaining six used0.40.25. New campaigns pin one version throughout."
+}
