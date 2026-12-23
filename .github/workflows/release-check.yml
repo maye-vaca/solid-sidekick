@@ -32,7 +32,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Build only the reviewed inventory (never auto-refresh in CI)
         run: python -B -m tools.release build --output .release-package
-      - name: Exercise all four layouts and non-overwrite refusal
+      - name: Exercise all host layouts and non-overwrite refusal
         run: python -B -m tools.release check --package .release-package --output .release-installs
       - name: Installer, release-tool and evidence-validator regressions in clean package
         working-directory: .release-package

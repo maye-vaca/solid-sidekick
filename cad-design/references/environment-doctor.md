@@ -68,6 +68,11 @@ Reports contain local executable/source paths; review before sharing.
 
 ## Geometry smoke is a separate, explicit action
 
+For exact installed-candidate experiments, use
+[checked execution](checked-execution.md) for each modeling/verifier process.
+It validates that process's runtime/interpreter/cwd; doctor remains unchanged
+and a prior doctor report is not evidence that a later process used its runtime.
+
 Doctor never turns into a geometry test, including when a baseline matches.
 An example/export smoke may be requested separately from the foundation:
 

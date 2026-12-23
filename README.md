@@ -93,7 +93,7 @@ contradictions are not waived by calling a design a prototype. This is portable
 guidance, not guaranteed model compliance; existing installations are unchanged.
 
 - `cad-design`: the one canonical skill, Python toolkit, templates and offline viewer generator.
-- `adapters`: thin Copilot/OpenCode profiles and OpenAI/manual startup and capability guides.
+- `adapters`: thin Copilot/OpenCode profiles and OpenAI/Open WebUI/manual startup and capability guides.
 - `install.py`: standard-library, no-network project-local installer.
 - `toolkit.json`, `VERSION`, `LICENSE`, `THIRD_PARTY_NOTICES`: release metadata and legal boundaries.
 - `examples`: historical supported-revision/portable-review examples and the new mechanical-idiom test-piece catalog.
@@ -122,7 +122,12 @@ python .\install.py --host copilot --destination "..\my-design-workspace" --dry-
 python .\install.py --host copilot --destination "..\my-design-workspace"
 ```
 
-Replace `copilot` with `opencode`, `openai` or `manual` as appropriate.
+Replace `copilot` with `opencode`, `openai`, `openwebui` or `manual` as appropriate.
+The [Open WebUI/Open Terminal mapping](adapters/openwebui/HOST.md) is an explicit
+startup profile, not automatic registration. Installed-candidate experiments
+use [fresh checked processes](cad-design/references/checked-execution.md) for
+modeling and independent verification; process tests are not native model
+qualification. Ordinary project-local runtimes remain supported.
 The destination is a project/workspace folder, NOT the host's global config
 directory. It may already exist; unrelated files are preserved. Installation
 refuses any existing target skill folder, profile, receipt or link/reparse path,

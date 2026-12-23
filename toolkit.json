@@ -33,6 +33,14 @@
       "guide_template": "adapters/openai/HOST.md",
       "status": "Codex-style local skill layout; startup guide is not an automatically registered agent"
     },
+    "openwebui": {
+      "skill": ".openwebui/skills/cad-design",
+      "profile": ".openwebui/cad-designer.md",
+      "template": "adapters/openwebui/cad-designer.md",
+      "guide": ".openwebui/cad-design-host.md",
+      "guide_template": "adapters/openwebui/HOST.md",
+      "status": "Explicit Open WebUI/Open Terminal startup; checked installed-candidate process path; native model/tool/browser/delivery behavior unqualified"
+    },
     "manual": {
       "skill": "cad-design",
       "profile": "CAD_DESIGN_START.md",

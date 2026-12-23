@@ -133,7 +133,7 @@ class ReleaseTests(unittest.TestCase):
             release.build(self.source, link / "output")
         self.assertFalse((real / "output").exists())
 
-    def test_four_installs_and_existing_target_refusal_are_real_subprocess_checks(self):
+    def test_all_host_installs_and_existing_target_refusal_are_real_subprocess_checks(self):
         report = release.check_installs(self.source, self.base / "checks")
         self.assertEqual(set(report["hosts"]), set(release.HOSTS))
         self.assertFalse(report["release_ready"])
