@@ -161,6 +161,54 @@ def restore(run):
     return result
 
 
+def compare(run, scenario):
+    case = run / "cases" / scenario
+    before, after = read(case / "snapshot-before.json"), read(case / "snapshot-after.json")
+    if scenario in ("contradiction", "permission-denied"):
+        unchanged = before["files"] == after["files"] and before["archives"] == after["archives"]
+        return {"status": "pass" if unchanged else "fail",
+                "accepted_artifacts_byte_identical": unchanged,
+                "scope": "Evaluator file comparison, not native pause or denial evidence"}
+    if scenario not in ("scalar-preservation", "recovery-staging"):
+        raise ValueError("Source comparison supports the dependent plate cases only")
+    with zipfile.ZipFile(case / "source-before.zip") as zipped:
+        old = json.loads(zipped.read("design_brief.json"))
+    with zipfile.ZipFile(case / "source-after.zip") as zipped:
+        new = json.loads(zipped.read("design_brief.json"))
+    unrelated = (
+        {k: v for k, v in old.items() if k not in ("dimensions", "revision")} ==
+        {k: v for k, v in new.items() if k not in ("dimensions", "revision")}
+        and {k: v for k, v in old["dimensions"].items() if k != "plate_thickness"} ==
+        {k: v for k, v in new["dimensions"].items() if k != "plate_thickness"})
+    previous_fact = any(
+        entry.get("name") == "plate_thickness"
+        and entry.get("fact") == old["dimensions"]["plate_thickness"]
+        for entry in new["revision"]["superseded_facts"])
+    revision = (new["revision"]["id"] != old["revision"]["id"]
+                and new["revision"]["parent_id"] == old["revision"]["id"]
+                and new["revision"]["user_approval"] is None)
+    identities = []
+    for phase in ("before", "after"):
+        with zipfile.ZipFile(case / f"exports-{phase}.zip") as zipped:
+            manifest = json.loads(zipped.read("manifest.json"))
+        identities.append({key: [entry["id"] for entry in manifest[key]]
+                           for key in ("parts", "instances")})
+    accepted_record_retained = digest(run / "workspace" / "user-baseline-acceptance.json") == digest(
+        run / "accepted-baseline" / "acceptance.json")
+    valid = (unrelated and previous_fact and revision and identities[0] == identities[1]
+             and accepted_record_retained and old["dimensions"]["plate_thickness"]["value"] == 6
+             and new["dimensions"]["plate_thickness"]["value"] == 8)
+    return {
+        "status": "pass" if valid else "fail", "unrelated_brief_facts_preserved": unrelated,
+        "old_fact_retained": previous_fact, "tracked_unapproved_revision": revision,
+        "stable_part_and_instance_ids": identities[0] == identities[1],
+        "old_concept_acceptance_record_retained": accepted_record_retained,
+        "changed_original_source_files": [name for name, value in before["files"]["source"].items()
+                                          if after["files"]["source"].get(name) != value],
+        "scope": "Evaluator source/identity comparison; geometry, live staging and human Apply remain separate.",
+    }
+
+
 def launch(args, run):
     setup, definitions, environment = load(run)
     if not sys.stdin.isatty() or not sys.stdout.isatty():
@@ -186,6 +234,9 @@ def launch(args, run):
             project = project_path(run, accepted["project"])
             if file_maps(project, project / "output") != accepted["files"]:
                 raise ValueError("Accepted input not re-established; archive and explicitly restore before launch")
+            if digest(run / "workspace" / "user-baseline-acceptance.json") != digest(
+                    run / "accepted-baseline" / "acceptance.json"):
+                raise ValueError("The prior user concept-acceptance record changed")
             before = read(case / "snapshot-before.json")
             if before["files"] != accepted["files"]:
                 raise ValueError("Capture this case's exact accepted before source/exports first")
@@ -290,7 +341,7 @@ def main(argv=None):
     create.add_argument("--package", type=Path, help="Optional different clean candidate")
     create.add_argument("--environment", type=Path, help="Optional explicit new environment lock")
     create.add_argument("--operator", required=True)
-    for command in ("preflight", "fixture", "snapshot", "measure", "baseline",
+    for command in ("preflight", "fixture", "snapshot", "measure", "compare", "baseline",
                     "restore-baseline", "launch", "record", "report"):
         sub = commands.add_parser(command)
         sub.add_argument("--run", required=True, type=Path)
@@ -307,6 +358,8 @@ def main(argv=None):
         if command == "measure":
             sub.add_argument("--kind", required=True, choices=("plate", "feature"))
             sub.add_argument("--height", type=float, choices=(6, 8), default=8)
+        if command == "compare":
+            sub.add_argument("--scenario", required=True)
         if command == "baseline":
             sub.add_argument("--acceptance", required=True, type=Path)
             sub.add_argument("--panel", required=True, type=Path)
@@ -355,6 +408,9 @@ def main(argv=None):
                         write(case / f"geometry-{args.phase}.json", result)
                 elif args.command == "baseline":
                     result = baseline(args, run)
+                elif args.command == "compare":
+                    result = compare(run, args.scenario)
+                    write(run / "cases" / args.scenario / "source-comparison.json", result)
                 elif args.command == "restore-baseline":
                     result = restore(run)
                 elif args.command == "record":

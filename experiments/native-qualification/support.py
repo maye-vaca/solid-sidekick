@@ -49,7 +49,7 @@ def acceptance(definitions):
 
 def inside(parent, path):
     path = release.check_path(path).resolve()
-    parent = Path(parent).resolve()
+    parent = release.check_path(parent).resolve()
     if path == parent or not path.is_relative_to(parent):
         raise ValueError(f"Expected a child of {parent}: {path}")
     return path
