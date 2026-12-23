@@ -2,6 +2,7 @@
 
 import importlib.metadata
 import importlib.util
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -106,6 +107,8 @@ def capture(run, scenario, setup, environment, seconds, prompt, executable=None,
             prefix, ["--pure", "session", "list", "--format", "json", "--max-count", "100"],
             workspace, owner_class)
         prior = {item["id"] for item in json.loads(content)}
+    if (datetime.fromisoformat(setup["deadline"]) - now()).total_seconds() < seconds:
+        raise ValueError("Original run window elapsed during preflight; no inference started")
     command = prefix + ["run", "--pure", "--agent", "cad-designer", "--model",
                         "ollama/" + environment["model"], "--title", title]
     command += ["--interactive"] if interactive else ["--format", "json"]

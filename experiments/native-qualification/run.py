@@ -2,11 +2,11 @@
 
 import argparse
 from datetime import datetime, timedelta
+import hashlib
 import ipaddress
 import json
 import os
 from pathlib import Path
-import shutil
 import sys
 from urllib.parse import urlparse
 import uuid
@@ -141,7 +141,6 @@ def restore(run):
             for name in zipped.namelist():
                 release.relative_name(name)
                 data = zipped.read(name)
-                import hashlib
                 if hashlib.sha256(data).hexdigest() != baseline_data["files"][kind][name]:
                     raise ValueError("Baseline content mismatch")
                 content[kind][name] = data
@@ -220,7 +219,7 @@ def launch(args, run):
 
 
 def report(run, output):
-    setup, definitions, _ = load(run)
+    setup, definitions, environment = load(run)
     idle(run)
     output = release.fresh_directory(output)
     harness = acceptance(definitions)
@@ -230,7 +229,9 @@ def report(run, output):
     invocations = [read(path) for path in original_invocations(run)]
     for name in definitions["order"]:
         case = run / "cases" / name
-        segments = [path for path in original_invocations(run) if read(path)["scenario"] == name]
+        segments = sorted(
+            [path for path in original_invocations(run) if read(path)["scenario"] == name],
+            key=lambda path: read(path)["finished_at"])
         seconds = sum(read(path)["elapsed_seconds"] for path in segments)
         messages = {}
         for path in segments:
@@ -245,6 +246,8 @@ def report(run, output):
         incomplete = 0
         for message in assistants:
             info = message["info"]
+            if (info.get("providerID"), info.get("modelID")) != ("ollama", environment["model"]):
+                blockers.append(f"{name}: unexpected/missing primary-session model identity")
             tokens = info.get("tokens", {})
             usage["input"] += tokens.get("input", 0)
             usage["cache_read"] += tokens.get("cache", {}).get("read", 0)
