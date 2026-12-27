@@ -393,6 +393,56 @@ class CheckedExecutionTests(unittest.TestCase):
                               "outside the installed candidate", result.stderr)
                 self.assertFalse((self.project / "unexpected-success").exists())
 
+    def test_unchecked_hash_bytecode_cannot_execute_in_verified_runtime(self):
+        import py_compile
+
+        for name in ("__init__.py", "workspace.py"):
+            with self.subTest(module=name):
+                source = self.foundation / "cadkit" / name
+                original = source.read_bytes()
+                cache = Path(importlib.util.cache_from_source(str(source)))
+                source.write_text("from pathlib import Path\nPath('cache-executed').touch()\n")
+                try:
+                    py_compile.compile(str(source), doraise=True,
+                                       invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+                finally:
+                    source.write_bytes(original)
+                self.assertEqual(int.from_bytes(cache.read_bytes()[4:8], "little"), 1)
+                (self.project / "model.py").write_text(
+                    "import cadkit.workspace\nfrom pathlib import Path\nPath('model-ran').touch()\n")
+                result = self.run_checked("cache-" + name, "model.py")
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("bytecode cache is not verified", result.stderr)
+                self.assertFalse((self.project / "cache-executed").exists())
+                self.assertFalse((self.project / "model-ran").exists())
+                shutil.rmtree(cache.parent)
+        result = self.run_checked("source-only", "model.py")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.project / "model-ran").is_file())
+
+    def test_later_process_rejects_cache_created_after_model_success(self):
+        source = self.foundation / "cadkit" / "workspace.py"
+        cache = importlib.util.cache_from_source(str(source))
+        (self.project / "model.py").write_text(
+            "import py_compile\nfrom pathlib import Path\n"
+            f"source=Path({str(source)!r})\noriginal=source.read_bytes()\n"
+            "source.write_text(\"from pathlib import Path\\nPath('cache-executed').touch()\\n\")\n"
+            "try:\n"
+            "    py_compile.compile(str(source), doraise=True, "
+            "invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)\n"
+            "finally:\n    source.write_bytes(original)\n")
+        (self.project / "verify.py").write_text(
+            "import cadkit.workspace\nfrom pathlib import Path\nPath('verified').touch()\n")
+        result = self.run_checked("intervening-cache", "model.py", "verify.py")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("bytecode cache is not verified",
+                      (self.workspace / "intervening-cache" / "step-2" / "stderr.txt").read_text())
+        report = json.loads((self.workspace / "intervening-cache" / "result.json").read_bytes())
+        self.assertEqual([step["exit_code"] for step in report["steps"]], [0, 1])
+        self.assertTrue(Path(cache).is_file())
+        self.assertFalse((self.project / "cache-executed").exists())
+        self.assertFalse((self.project / "verified").exists())
+
     def test_receipt_runtime_cwd_and_interpreter_drift_fail_before_script(self):
         (self.project / "model.py").write_text("from pathlib import Path\nPath('ran').touch()\n")
         wrong_hash = self.command("bad-receipt", "model.py")
@@ -550,12 +600,35 @@ class CheckedExecutionTests(unittest.TestCase):
                 (self.project / "model.py").write_text(f"raise SystemExit({0 if success else 7})\n")
                 command = "& " + " ".join("'" + part.replace("'", "''") + "'" for part in
                                           self.command(f"pwsh-{success}", "model.py"))
-                wrapper = command + '\n$cadStatus = $LASTEXITCODE\nWrite-Output "EXIT_CODE=$cadStatus"\nexit $cadStatus\nWrite-Output UNREACHABLE'
+                wrapper = ("$ErrorActionPreference = 'Stop'\n"
+                           "$PSNativeCommandUseErrorActionPreference = $false\n" + command +
+                           '\n$cadStatus = $LASTEXITCODE\nWrite-Output "EXIT_CODE=$cadStatus"\nexit $cadStatus\nWrite-Output UNREACHABLE')
                 result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", wrapper],
                                         cwd=self.project, capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, 0 if success else 7, result.stderr)
                 self.assertIn(f"EXIT_CODE={0 if success else 7}", result.stdout)
                 self.assertNotIn("UNREACHABLE", result.stdout)
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell is unavailable")
+    def test_powershell_missing_executable_cannot_reuse_previous_zero_status(self):
+        quote = lambda value: "'" + str(value).replace("'", "''") + "'"
+        missing = self.root / "missing-python"
+        command = "& " + quote(missing)
+        prior = "& " + quote(sys.executable) + " -c 'raise SystemExit(0)'\n"
+        suffix = '\n$cadStatus = $LASTEXITCODE\nWrite-Output "EXIT_CODE=$cadStatus"\nexit $cadStatus\n'
+        bare = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command",
+                               prior + command + suffix],
+                              cwd=self.project, capture_output=True, text=True, timeout=30)
+        self.assertEqual(bare.returncode, 0, bare.stderr)
+        self.assertIn("EXIT_CODE=0", bare.stdout)
+        corrected = subprocess.run(
+            ["pwsh", "-NoProfile", "-NonInteractive", "-Command",
+             prior + "$ErrorActionPreference = 'Stop'\n"
+             "$PSNativeCommandUseErrorActionPreference = $false\n" + command + suffix],
+            cwd=self.project, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(corrected.returncode, 0)
+        self.assertIn("missing-python", corrected.stderr)
+        self.assertNotIn("EXIT_CODE=0", corrected.stdout)
 
 
 if __name__ == "__main__":

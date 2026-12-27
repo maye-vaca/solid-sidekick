@@ -59,8 +59,15 @@ and exact cwd, then checks the actual `cadkit` spec and loaded package location
 **before running project code**. Only the pinned installed foundation is
 prepended ahead of project sibling imports. `PYTHONPATH`, an earlier successful
 probe and a primary/alternate/copied project runtime cannot select the runtime.
-Missing, changed or unexpectedly resolved imports fail explicitly. This is
-not protection against deliberately hostile Python code changing its own
+Missing, changed or unexpectedly resolved imports fail explicitly. Any
+`__pycache__` entry or `.pyc` file
+in the installed foundation is rejected before importing `cadkit`, even when
+the cache corresponds to a listed source path. `-B` prevents cache writes, not
+reads; unchecked-hash caches can otherwise execute code different from verified
+source. Each later worker rechecks this condition. Do not silently delete caches
+or regenerate a receipt to bypass the failure; inspect the installation and
+prepare an intact cache-free candidate under the owner's approval.
+This is not protection against deliberately hostile Python code changing its own
 imports after preflight.
 
 ## Preserve status through logging
@@ -87,6 +94,8 @@ arguments, then use this suffix (PowerShell does not fail on every native
 nonzero exit automatically):
 
 ```powershell
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
 & "<approved Python>" -I -B "<installed skill>\scripts\run_checked.py" `
   --receipt "<workspace>\.mechanical-design-toolkit\openwebui.json" `
   --receipt-sha256 "<frozen installed receipt SHA256>" `
@@ -96,6 +105,10 @@ $cadStatus = $LASTEXITCODE
 Write-Output "EXIT_CODE=$cadStatus"
 exit $cadStatus
 ```
+
+The preferences make executable-launch errors terminate rather than reuse a
+stale `$LASTEXITCODE`, while a launched child's nonzero exit still reaches the
+explicit status capture unchanged. Use this wrapper in a dedicated shell.
 
 Do not append unchecked `echo`, pipe through `tee`, or put publication commands
 after a failed check. The supported wrappers terminate before later statements.

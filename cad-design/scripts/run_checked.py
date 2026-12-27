@@ -44,8 +44,12 @@ def installation(receipt_path, receipt_sha256):
     foundation = skill / "scripts" / "foundation"
     expected = {name[len(prefix):] for name in receipt["files"]
                 if name.startswith(prefix + "scripts/foundation/")}
-    actual = {path.relative_to(skill).as_posix() for path in foundation.rglob("*")
-              if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"}
+    actual = set()
+    for path in foundation.rglob("*"):
+        if path.name == "__pycache__" or path.suffix == ".pyc":
+            raise ValueError(f"Installed candidate bytecode cache is not verified: {path}")
+        if path.is_file():
+            actual.add(path.relative_to(skill).as_posix())
     if actual != expected or "scripts/foundation/cadkit/__init__.py" not in expected:
         raise ValueError("Installed candidate runtime is missing or has unlisted files")
     verified = {}
