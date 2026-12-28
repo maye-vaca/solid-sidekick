@@ -137,6 +137,180 @@ class TimingTests(unittest.TestCase):
 
 
 class ReviewTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for review storage checks")
+    def test_review_storage_failures_disable_retries_without_losing_open_page_state(self):
+        from playwright.sync_api import Error, sync_playwright
+
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            _, _, _, _, after, last = self.revisions(Path(directory))
+            packet = json.loads((last / "review-state.json").read_text())
+            browser = pw.chromium.launch(executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                                        args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                for failure in ("access", "read", "save", "quota", "unexpected-read", "unexpected-save"):
+                    with self.subTest(failure=failure):
+                        context = browser.new_context(offline=True)
+                        try:
+                            context.add_init_script("""(()=>{
+                                if(window!==top)return;
+                                const failure=__FAILURE__;
+                                window.storageCalls={access:0,read:0,save:0};
+                                const fail=()=>{
+                                    if(failure.startsWith("unexpected"))throw Error("Test unexpected failure");
+                                    throw new DOMException("Test storage denial",
+                                        failure==="quota"?"QuotaExceededError":"SecurityError");
+                                };
+                                Object.defineProperty(window,"sessionStorage",{get(){
+                                    storageCalls.access++;
+                                    if(failure==="access")fail();
+                                    return {getItem(){
+                                        storageCalls.read++;
+                                        if(failure.endsWith("read"))fail();
+                                        return null;
+                                    },setItem(){storageCalls.save++;fail();}};
+                                }});
+                            })();""".replace("__FAILURE__", json.dumps(failure)))
+                            page = context.new_page()
+                            errors = []
+                            page.on("pageerror", lambda error: errors.append(str(error)))
+                            page.goto((after / "review.html").as_uri())
+                            page.wait_for_function("cadReview.getState().view && !cadReview.getState().blocked")
+                            current = page.frame(name="current")
+                            current.wait_for_function("typeof initialized!=='undefined' && initialized")
+                            status = page.locator("#storage-status").inner_text()
+                            self.assertIn("cannot survive reload", status)
+                            if failure.startswith("unexpected"):
+                                self.assertIn("failed: Test unexpected failure", status)
+                                self.assertNotIn("storage is unavailable", status)
+                            else:
+                                self.assertIn("UI state storage is unavailable", status)
+                            calls = page.evaluate("storageCalls")
+                            self.assertEqual(calls, {
+                                "access": 1, "read": int(failure != "access"),
+                                "save": int(failure in ("save", "quota", "unexpected-save"))})
+                            self.assertEqual(page.locator("#message").inner_text(), "")
+                            page.locator("#show-comparison").check()
+                            current.evaluate("parts[0].visible=false;zoom=1.3;draw()")
+                            page.wait_for_function("cadReview.getState().view.camera.zoom===1.3")
+                            before = page.evaluate("cadReview.getState().view")
+                            self.assertFalse(before["visibility"]["plate"])
+                            self.assertEqual(page.evaluate("p=>cadReview.load(p)", packet)["status"], "pending")
+                            self.assertIn("waiting", page.locator("#message").inner_text())
+                            page.evaluate("cadReview.preset('front');cadReview.preset('top')")
+                            self.assertIn("waiting", page.locator("#message").inner_text())
+                            before = page.evaluate("cadReview.getState().view")
+                            self.assertEqual(page.evaluate("cadReview.apply()")["status"], "applied")
+                            self.assertEqual(page.evaluate("cadReview.getState().revision.id"), "widest")
+                            self.assertEqual(page.evaluate("cadReview.getState().view"), before)
+                            self.assertTrue(page.locator("#show-comparison").is_checked())
+                            with self.assertRaises(Error):
+                                page.evaluate("p=>cadReview.load(p)", dict(packet, sha256="0" * 64))
+                            with self.assertRaises(Error):
+                                page.evaluate("p=>cadReview.load(p)", json.loads(
+                                    (after / "review-state.json").read_text()))
+                            self.assertEqual(page.evaluate("cadReview.getState().revision.id"), "widest")
+                            self.assertIsNone(page.evaluate("cadReview.getState().pending"))
+                            self.assertEqual(page.evaluate("storageCalls"), calls)
+                            self.assertEqual(page.locator("#storage-status").inner_text(), status)
+                            self.assertFalse(errors, errors)
+                        finally:
+                            context.close()
+            finally:
+                browser.close()
+
+    @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for review storage checks")
+    def test_review_available_storage_restores_preferences_and_stale_revision_floor(self):
+        from playwright.sync_api import sync_playwright
+
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            _, _, _, _, after, last = self.revisions(Path(directory))
+            packet = json.loads((last / "review-state.json").read_text())
+            browser = pw.chromium.launch(executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                                        args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                page = browser.new_page()
+                page.goto((after / "review.html").as_uri())
+                page.wait_for_function("cadReview.getState().view && !cadReview.getState().blocked")
+                page.frame(name="current").wait_for_function("typeof initialized!=='undefined' && initialized")
+                page.locator("#show-comparison").check()
+                page.evaluate("cadReview.preset('top')")
+                state = page.evaluate("cadReview.getState()")
+                saved = page.evaluate("JSON.parse(sessionStorage.getItem(key))")
+                self.assertEqual(saved["view"], state["view"])
+                self.assertEqual(saved["identity"], state["revision"])
+                self.assertEqual(saved["ancestors"], json.loads(packet["payload"])["previous"][
+                    "snapshot"]["brief"]["revision"]["ancestors"])
+                self.assertTrue(saved["comparing"])
+                page.reload()
+                page.wait_for_function("cadReview.getState().view && !cadReview.getState().blocked")
+                self.assertEqual(page.evaluate("cadReview.getState().view"), state["view"])
+                self.assertTrue(page.locator("#show-comparison").is_checked())
+                self.assertEqual(page.locator("#storage-status").inner_text(), "")
+                page.evaluate("p=>cadReview.load(p)", packet)
+                self.assertEqual(page.evaluate("cadReview.apply()")["status"], "applied")
+                page.reload()
+                page.wait_for_function("cadReview.getState().blocked")
+                self.assertIn("Blocked stale", page.locator("#identity").inner_text())
+                self.assertEqual(page.frame(name="current").locator("canvas").count(), 0)
+                self.assertEqual(page.evaluate("p=>cadReview.load(p)", packet)["status"], "pending")
+                self.assertEqual(page.evaluate("cadReview.apply()")["status"], "applied")
+            finally:
+                browser.close()
+
+    @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for review storage checks")
+    def test_review_invalid_saved_json_is_reported_without_disabling_available_storage(self):
+        from playwright.sync_api import sync_playwright
+
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            _, _, _, _, after, _ = self.revisions(Path(directory))
+            browser = pw.chromium.launch(executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                                        args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                context = browser.new_context(offline=True)
+                context.add_init_script("""if(window===top)
+                    sessionStorage.setItem("cad-review-ui:"+location.href.split("#")[0],"{");""")
+                page = context.new_page()
+                page.goto((after / "review.html").as_uri())
+                page.wait_for_function("cadReview.getState().view && !cadReview.getState().blocked")
+                self.assertIn("Saved UI state is invalid:", page.locator("#storage-status").inner_text())
+                self.assertNotIn("storage is unavailable", page.locator("#storage-status").inner_text())
+                page.evaluate("cadReview.preset('side')")
+                self.assertEqual(page.evaluate("JSON.parse(sessionStorage.getItem(key)).view"),
+                                 page.evaluate("cadReview.getState().view"))
+            finally:
+                browser.close()
+
+    @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for sandboxed review checks")
+    def test_review_in_opaque_origin_sandbox_keeps_storage_optional(self):
+        from playwright.sync_api import sync_playwright
+
+        with tempfile.TemporaryDirectory() as directory, sync_playwright() as pw:
+            root = Path(directory)
+            _, _, _, _, after, _ = self.revisions(root)
+            host = root / "host.html"
+            host.write_text('<iframe name="review-shell" sandbox="allow-scripts" src="' +
+                            (after / "review.html").as_uri() + '"></iframe>', encoding="utf-8")
+            browser = pw.chromium.launch(executable_path=os.environ["CADKIT_BROWSER"], headless=True,
+                                        args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+            try:
+                page = browser.new_page()
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.goto(host.as_uri())
+                shell = page.frame(name="review-shell")
+                shell.wait_for_function("cadReview.getState().view && !cadReview.getState().blocked")
+                self.assertEqual(shell.evaluate("""()=>{
+                    try{window.sessionStorage;return "available";}catch(error){return error.name;}
+                }"""), "SecurityError")
+                self.assertIn("UI state storage is unavailable", shell.locator("#storage-status").inner_text())
+                shell.evaluate("cadReview.preset('top');cadReview.preset('side')")
+                self.assertEqual(shell.locator("#message").inner_text(), "")
+                self.assertTrue(shell.evaluate("!!cadReview.getState().view.camera"))
+                self.assertEqual(page.locator("iframe").get_attribute("sandbox"), "allow-scripts")
+                self.assertFalse(errors, errors)
+            finally:
+                browser.close()
+
     @unittest.skipUnless(os.environ.get("CADKIT_BROWSER"), "Set CADKIT_BROWSER for layout checks")
     def test_components_panel_fills_model_and_controls_rows(self):
         from playwright.sync_api import sync_playwright
