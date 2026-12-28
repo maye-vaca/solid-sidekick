@@ -361,10 +361,11 @@ class CheckedExecutionTests(unittest.TestCase):
         expected_hash = hashlib.sha256(
             json.dumps(runtime, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
         for process in processes:
-            self.assertEqual(Path(process["cadkit"]), self.foundation / "cadkit" / "__init__.py")
+            self.assertTrue(Path(process["cadkit"]).samefile(
+                self.foundation / "cadkit" / "__init__.py"))
             self.assertEqual(process["runtime_sha256"], expected_hash)
-            self.assertEqual(Path(process["cwd"]), self.project)
-            self.assertEqual(Path(process["python"]), Path(sys.executable).absolute())
+            self.assertTrue(Path(process["cwd"]).samefile(self.project))
+            self.assertTrue(Path(process["python"]).samefile(sys.executable))
             self.assertEqual(process["receipt_sha256"], self.receipt_hash)
         self.assertTrue((self.project / "verified.txt").is_file())
 
