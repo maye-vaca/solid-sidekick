@@ -110,6 +110,44 @@ class WorkspaceTests(unittest.TestCase):
                         self.assertLessEqual(len(process.stdout), 4000)
                     self.assertEqual(snapshot(root), before)
 
+    def test_installed_candidate_model_and_independent_geometry_reload(self):
+        with tempfile.TemporaryDirectory(prefix="ss-checked-") as directory:
+            workspace, skill = self.install(Path(directory), "openwebui")
+            spec = workspace / "input.json"
+            spec.write_text(json.dumps(input_spec()), encoding="utf-8")
+            project = workspace / "plate"
+            self.run_script(skill / "scripts" / "drilled_plate.py",
+                            ["--input", spec, "--destination", project], workspace)
+            (project / "verify.py").write_text(
+                "import json\nfrom pathlib import Path\nimport numpy as np\nimport trimesh\n"
+                "manifest=json.loads(Path('output/manifest.json').read_text())\n"
+                "assert len(manifest['parts']) == 1\n"
+                "path=Path('output')/manifest['parts'][0]['stl']\n"
+                "mesh=trimesh.load(path, force='mesh')\n"
+                "assert mesh.is_watertight and mesh.is_winding_consistent\n"
+                "assert np.allclose(mesh.extents, [40,30,5])\n"
+                "assert abs(mesh.volume - (40*30*5 - np.pi*1.5**2*5)) < 0.1\n"
+                "Path('verified.json').write_text(json.dumps({'bounds_mm': mesh.extents.tolist()}))\n",
+                encoding="utf-8")
+            receipt = workspace / ".mechanical-design-toolkit" / "openwebui.json"
+            attempt = workspace / "attempt"
+            completed = subprocess.run(
+                [sys.executable, "-I", "-B", str(skill / "scripts" / "run_checked.py"),
+                 "--receipt", str(receipt), "--receipt-sha256",
+                 hashlib.sha256(receipt.read_bytes()).hexdigest(),
+                 "--python", sys.executable, "--project", str(project),
+                 "--evidence", str(attempt), "model.py", "verify.py"],
+                cwd=project, capture_output=True, text=True, timeout=120)
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+            result = json.loads((attempt / "result.json").read_bytes())
+            self.assertEqual(result["status"], "passed")
+            self.assertEqual([step["exit_code"] for step in result["steps"]], [0, 0])
+            self.assertTrue((project / "verified.json").is_file())
+            for number in (1, 2):
+                provenance = json.loads((attempt / f"step-{number}" / "process.json").read_bytes())
+                self.assertEqual(Path(provenance["cadkit"]),
+                                 skill / "scripts" / "foundation" / "cadkit" / "__init__.py")
+
     def test_wrong_root_input_cwd_and_lexical_escapes_leave_every_byte_unchanged(self):
         with tempfile.TemporaryDirectory(prefix="ss-refuse-") as directory:
             root = Path(directory)

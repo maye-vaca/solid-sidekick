@@ -13,7 +13,7 @@ import sys
 import uuid
 
 
-HOSTS = ("copilot", "opencode", "openai", "manual")
+HOSTS = ("copilot", "opencode", "openai", "openwebui", "manual")
 INVENTORY = "file-hashes.json"
 
 
@@ -202,7 +202,7 @@ def check_installs(package, output):
     module = installer(package)
     manifest, _ = module["verified_package"](package)
     if set(manifest["hosts"]) != set(HOSTS):
-        raise ValueError("Expected exactly the four supported host layouts")
+        raise ValueError(f"Expected exactly these supported host layouts: {', '.join(HOSTS)}")
     output = check_path(output)
     if package == output or package.is_relative_to(output) or output.is_relative_to(package):
         raise ValueError("Install checks must be outside the package")

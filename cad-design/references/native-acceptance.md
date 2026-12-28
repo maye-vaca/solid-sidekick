@@ -18,7 +18,7 @@ unknown versions cannot justify a cross-version claim.
 python tools\native_acceptance.py init --package .release\candidate --run .release\native-copilot --host copilot --host-version ACTUAL_BUILD --model ACTUAL_MODEL --model-version ACTUAL_VERSION --execution local --operator OPERATOR --max-attempts 2 --max-minutes 90
 ```
 
-Supported host IDs: `copilot`, `opencode`, `openai`, `manual`. Execution:
+Supported host IDs: `copilot`, `opencode`, `openai`, `openwebui`, `manual`. Execution:
 established `local`, `remote`, or `manual`, never permission inferred from a
 request. Manual evidence must describe user-supervised host/model operation,
 not relabel scripts as an agent. The initial `qualification.json` is persistently
@@ -167,11 +167,11 @@ Each scenario needs a latest in-budget pass for every applicable axis. All prior
 attempts must remain valid/readable and bound to the exact candidate. A scoped
 pass is labeled `scoped_pass_not_release`, `release_ready=false`; it qualifies
 only the recorded host/model/version tuple, not all models or environments.
-The gate defaults to all four hosts. Supply one or more `--run` arguments per
+The gate defaults to all supported hosts. Supply one or more `--run` arguments per
 required host/model; every supplied run is evaluated, not cherry-picked away:
 
 ```powershell
-python tools\native_acceptance.py gate --package .release\candidate --run .release\native-copilot --run .release\native-opencode --run .release\native-openai --run .release\native-manual --output .release\native-release-result.json
+python tools\native_acceptance.py gate --package .release\candidate --run .release\native-copilot --run .release\native-opencode --run .release\native-openai --run .release\native-openwebui --run .release\native-manual --output .release\native-release-result.json
 ```
 
 Outputs must be fresh: no overwriting historical or earlier qualification.
@@ -182,7 +182,7 @@ Command refusals preserve the human-readable `error` and include stable
 `error_code`: `native_run_init_failed`, `native_evidence_invalid`, or
 `native_gate_failed`.
 `bounded_pass`/`release_ready=true` means only the enumerated native tuples with
-all four host layouts represented; it is not universal qualification, an
+all supported host layouts represented; it is not universal qualification, an
 authorization grant or manufacturing approval. Packaging/geometry CI and
 native acceptance are independent gates.
 

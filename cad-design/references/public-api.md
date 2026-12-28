@@ -22,6 +22,11 @@ and `CADKIT_BROWSER`, when supplied by the host, identify those executables.
 Install requirements only after an actual missing-dependency failure or an
 intentional dependency change. Browser automation additionally uses Playwright.
 
+An experiment requiring an exact installed candidate must instead use
+[checked installed-candidate execution](checked-execution.md) for each modeling
+and independent verifier process. It pins the current installation without
+changing normal project-local runtime behavior or relaxing the modeling contract.
+
 ## Local empirical fit observations
 
 From an updated design project, use the following command to bind a sourced

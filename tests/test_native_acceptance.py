@@ -60,7 +60,7 @@ class NativeEvidenceTests(unittest.TestCase):
         report = native.gate(self.package, [], output)
         self.assertEqual(report["status"], "blocked")
         self.assertFalse(report["release_ready"])
-        self.assertEqual(len(report["blockers"]), 4)
+        self.assertEqual(len(report["blockers"]), len(release.HOSTS))
         self.assertTrue(all(value == "unverified" for value in report["outcomes"].values()))
         self.assertEqual(release.read_json(output), report)
         with redirect_stdout(io.StringIO()):
@@ -227,7 +227,7 @@ class NativeEvidenceTests(unittest.TestCase):
         report = native.gate(self.package, directories, self.base / "synthetic-only.json")
         self.assertEqual(report["status"], "bounded_pass")
         self.assertTrue(report["release_ready"])
-        self.assertEqual(len(report["runs"]), 4)
+        self.assertEqual(len(report["runs"]), len(release.HOSTS))
         self.assertFalse(report["packaging_checks_are_native_evidence"])
 
 

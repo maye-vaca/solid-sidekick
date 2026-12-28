@@ -42,7 +42,7 @@ are ignored rather than followed. Linked output parents are refused.
 All historical evidence and nested inventories are copied byte-for-byte; none
 is regenerated/reformatted. SHA256 binds bytes, not author identity.
 
-`check` uses real installer subprocesses for copilot, opencode, openai and manual;
+`check` uses real installer subprocesses for copilot, opencode, openai, openwebui and manual;
 checks every planned installed byte and receipt; repeats each installation and
 requires explicit conflict refusal with an unchanged installed-file snapshot.
 It preserves the installed fixtures plus `packaging-checks.json` in its output.

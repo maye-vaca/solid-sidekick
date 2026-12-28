@@ -191,7 +191,7 @@ def install(root, destination, host, dry_run=False, execution_mode=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", required=True, choices=("copilot", "opencode", "openai", "manual"))
+    parser.add_argument("--host", required=True, choices=("copilot", "opencode", "openai", "openwebui", "manual"))
     parser.add_argument("--destination", required=True, type=Path, help="Approved project folder, not global config")
     parser.add_argument("--dry-run", action="store_true", help="Verify and plan without writing")
     parser.add_argument("--execution", choices=("discover", "local", "remote", "manual"),
