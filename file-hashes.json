@@ -111,7 +111,7 @@
   "cad-design/tests/test_fit.py": "c4aeb13cd83c258b4764ca4dae8519f63778e4a2ed8291cd8dc8a389b2827f81",
   "cad-design/tests/test_lookup.py": "923a1bbf3a1a9e2f4f8045d331dbbd6e68b07384ac8ffd43c3e8914823b301b4",
   "cad-design/tests/test_manufacturing.py": "501c1c745719a35513cd53edfd6d040535000979c2a4fb7d7202a16ebb86ede3",
-  "cad-design/tests/test_package.py": "34f4589ef07f83ace58d69191cdb16d5357e38e625db75f9b6b50f4a8e5e4f68",
+  "cad-design/tests/test_package.py": "490480dbb3ba04a0b39487278607ea4d762a50502c994de52c3e6831eed4637c",
   "cad-design/tests/test_preview.py": "60c9a6a79183a2f34d1d5b8d63c202bedd273f9148bc55cba640c83ed715805b",
   "cad-design/tests/test_recipes.py": "1a8353432de23865587a4dd52a9a3cafaff78ba468993e48c1a4c5f0f6094833",
   "cad-design/tests/test_regions_incremental.py": "5aa698bee4bfedfcb4074581f35cf0bed905a5f18c7ddb9d9a9f29b6cdfe9734",

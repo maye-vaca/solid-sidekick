@@ -221,7 +221,7 @@ class PackageTests(unittest.TestCase):
                 "cadkit/regions.py", "cadkit/incremental.py",
                 "cadkit/drawing.py", "cadkit/checkpoint.py", "drawing-settings.json",
                 "cadkit/construction.py", "cadkit/manufacturing.py", "cadkit/review_server.py", "serve_review.py",
-                "cadkit/__main__.py", "cadkit/status.py", "cadkit/doctor.py", "cadkit/errors.py",
+                "cadkit/__main__.py", "cadkit/brief.py", "cadkit/status.py", "cadkit/doctor.py", "cadkit/errors.py",
                 "cadkit/fit.py", "cadkit/execution.py", "cadkit/workspace.py", ".gitignore",
             }
             self.assertEqual(
