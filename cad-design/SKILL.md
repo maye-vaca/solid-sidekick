@@ -30,6 +30,7 @@ Refusals require inspection, not editing/removing the mutable drift contract.
 | Recovery | Exact `recovery` lookup; retain failed lineage and intact baseline |
 | Published correction/handoff/recovery | [Tracked revision workflow](references/workflow-status.md#build-show-revise), then [incremental handoff](references/regions-and-incremental.md) and [revision review](references/timing-and-review.md) |
 | Export validation/delivery | [Validation](references/validation-and-delivery.md), plus the workflow safeguards before publication |
+| Adjustable color regions | [Manufacturing delivery and existing Bambu modifiers](references/manufacturing-export.md#optional-adjustable-color-regions); preserve current coloring by default, ask before opting in |
 | Requested drawings or construction guide | [Drawings](references/drawing-production.md) or [construction](references/construction-production.md); qualify and bind publication to one revision |
 
 Bounded entry: `python "<skill>\scripts\lookup.py" --list`, then one exact

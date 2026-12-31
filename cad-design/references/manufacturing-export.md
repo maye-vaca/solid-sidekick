@@ -134,3 +134,152 @@ delivery, which must not be treated as verified.
 These are bounded serialized mesh/identity checks, not 3MF conformance
 certification, slicer acceptance, physical part fit, process safety or printing
 readiness. Do not relabel a checked package as a fabrication-ready design.
+
+## Optional adjustable color regions
+
+**Keep the current coloring workflow by default.** Before changing it, ask:
+"Keep the current colors and regions, or leave simple color regions adjustable
+in Bambu Studio using movable/rotatable modifiers and editable filament slots?"
+Wait for the answer; an unanswered offer is not opt-in. Explain that detailed
+features such as puffer-fish bumps are not automatically converted into many
+modifiers. Keep their existing coloring unless the user explicitly requests
+another supported approach.
+
+There are two different workflows:
+
+- `cadkit.manufacturing` remains the qualified physical-mesh exporter above.
+  It does **not** generate Bambu projects or translate visual finishes into
+  slicer filament assignments. Its source/approval/qualification gates are unchanged.
+- `scripts/bambu_regions.py` is a separate, standard-library-only helper that
+  **creates new box color modifiers and edits existing modifier instances in
+  supported Bambu projects**. No existing modifier or cube mesh is required.
+  It is not a general 3MF importer or a physical mesh/CAD editor. It makes a new copy;
+  no plan means an exact byte-for-byte copy, with all incoming modifiers retained.
+
+For new simple schemes, offer creation of a few explicitly specified box regions.
+The helper adds their volume mesh, component transforms and filament metadata
+without splitting or recoloring physical mesh triangles. The base part keeps its
+existing filament; intersecting modifiers define the additional colors.
+Input must already be a supported Bambu project with physical component parts
+and the desired filament slots. For a standard CAD export, first import it into
+Bambu Studio and save a project with those slots; this helper does not invent
+printer/material profiles or turn arbitrary mesh exports into Bambu projects.
+Do not infer color boundaries or generate one volume per detailed feature.
+Open the result **as a
+project**, not as isolated meshes, to retain editable modifiers/settings.
+
+The Colombia example uses one yellow terrain mesh, two red/blue Generic-Cube
+modifier instances sharing a cube resource, and a separate normal black backing
+part. The cubes intersect the terrain to define regions without splitting it;
+they are not independent printable parts. Duplicate resource/part IDs are valid:
+select a modifier by parent `object_id` plus its zero-based `component_index`
+in the parent's component list, not by shared cube ID alone.
+
+An opt-in plan binds the exact original archive SHA256 and a sourced user
+decision. For an existing parent `3` whose second component is a modifier:
+
+```json
+{
+  "schema_version": 1,
+  "source_sha256": "<SHA256 of the original project bytes>",
+  "adjustable_color_regions": true,
+  "source": "<actual user decision; never invent consent>",
+  "edits": [
+    {
+      "object_id": "3",
+      "component_index": 1,
+      "filament": 3,
+      "translation_mm": [0, 5, 0],
+      "rotation_deg": [0, 0, 15]
+    }
+  ]
+}
+```
+
+To create regions rather than edit existing ones, use `regions` instead of (or
+alongside) `edits`. For example, two new regions on parent object `3`:
+
+```json
+{
+  "schema_version": 1,
+  "source_sha256": "<SHA256 of the original project bytes>",
+  "adjustable_color_regions": true,
+  "source": "<actual user decision>",
+  "regions": [
+    {
+      "object_id": "3",
+      "name": "Red band",
+      "size_mm": [100, 20, 30],
+      "translation_mm": [0, -20, 10],
+      "rotation_deg": [0, 0, 0],
+      "filament": 1
+    },
+    {
+      "object_id": "3",
+      "name": "Blue band",
+      "size_mm": [100, 20, 30],
+      "translation_mm": [0, 0, 10],
+      "rotation_deg": [0, 0, 0],
+      "filament": 3
+    }
+  ]
+}
+```
+
+These are illustrative sizes/poses, not inferred Colombia dimensions.
+For **creation**, all region fields are required: positive `size_mm` gives box
+dimensions along its local axes; `translation_mm` places its center in the
+parent's local coordinates, and `rotation_deg` rotates about that center, Euler
+X then Y then Z. Names must be unique per parent, including existing part names.
+Existing project slots are required; no new filament/profile is added. Each new
+region becomes a selectable `modifier_part` with its own production UUID and
+editable transform/assignment. Regions in one operation share a new unit-cube
+mesh resource, not physical terrain geometry. New model members and their
+relationships/content types are registered; repeated creation uses fresh IDs
+and member names. Original component/part ordering is retained, with new regions
+appended. This requires a component assembly with at least one normal physical
+part and aligned part settings. It does not infer whether boxes intersect the
+part or resolve overlapping region precedence; inspect and re-slice in Bambu.
+
+For **existing-modifier edits**, `filament` is a one-based **existing project slot**, not an RGB color or a new
+material/profile. Omit it to retain the assignment. Motion fields are optional
+as a pair; omit both to retain placement. They specify a **delta in parent-local
+coordinates**, Euler X then Y then Z, rotation about the parent's origin followed
+by translation. They are not an absolute replacement pose or a rotation about
+the cube center. Existing component scale remains intact; no new scale/shear
+options are accepted. The same delta left-multiplies the stored source matrix,
+retaining its relationship to the component transform rather than equating the
+two different matrices. Filament-only edits leave both matrices unchanged.
+The parent build placement, terrain/backing and untargeted modifiers stay intact.
+To translate an entire assembly including regions and backing, use Bambu Studio's
+object transform; this helper does not edit build placements.
+
+```powershell
+python .\scripts\bambu_regions.py --input .\original.3mf --output .\preserved.3mf
+python .\scripts\bambu_regions.py --input .\original.3mf --output .\adjusted.3mf --plan .\regions.json
+```
+
+Run from the toolkit's `cad-design` folder in an approved existing Python 3.11+
+environment. Python API: `edit_project(source, output, plan=None)`. This does not
+install packages, launch CAD/Bambu, access a network, mutate the source, rebuild
+geometry, or qualify any project. Plans with unknown fields, stale hashes,
+missing opt-in/source, duplicate selectors/names, nonpositive region sizes,
+nonfinite/bool transforms, invalid
+slots, normal-part targets or mismatched component/part ordering fail explicitly
+before publication. Only millimetre Bambu production-component projects with
+internal `3D/Objects` references and aligned settings are supported; metadata
+members are limited to 16 MiB each. Other structures require manual Bambu editing.
+
+Edited archives retain existing member order/comment and all unrelated member bytes,
+including meshes, filament/process settings, UUIDs and existing modifiers.
+The changed XML members are reserialized, not byte-preserved; their whitespace
+and namespace formatting can change. The helper reopens the staged package,
+checks CRC/inventory and hashes every member against its intended bytes before
+copying to a new destination; newly created model members are appended.
+This is a bounded package check, **not evidence
+that a new output has loaded or sliced correctly in Bambu Studio**.
+Existing thumbnails and G-code are preserved but **stale after an edit**:
+reopen as a project, inspect region placement/assignments and re-slice before
+printing. An interrupted final copy can leave a partial destination; do not use
+it as a verified result. These outputs are local-only: back up the original
+projects and edited copies outside the computer before wiping it.
