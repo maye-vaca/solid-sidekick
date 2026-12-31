@@ -71,6 +71,9 @@ environment. Model location and CAD execution location are independent.
 Follow [host capabilities](host-capabilities.md) before execution;
 Read [the operating model and required prototype policy](operating-model.md) before modeling or resuming; it defines data boundaries and proportionate evidence.
 
+**Read [modeling contract v1](modeling-contract.md) before modeling.** Reconcile
+latest requirements/answered choices, then run `python -B -m cadkit brief --json`
+after brief edits and before geometry; `--static` adds bounded source advisories.
 **Use the [bounded phase/API entry](lookup-cards.md) before modeling.**
 Run `python "<skill>\scripts\lookup.py" --list`, then one exact topic.
 The [complete public API](public-api.md) remains authoritative; explicit

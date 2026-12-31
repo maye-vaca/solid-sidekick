@@ -13,7 +13,16 @@ nothing, build no geometry and open no browser:
 ```powershell
 python -B -m cadkit doctor --json
 python -B -m cadkit status --json
+python -B -m cadkit brief --json
+python -B -m cadkit brief --static --json
 ```
+
+Run Brief's canonical schema/readiness checks after edits, before geometry.
+`--static` reads model/checks without imports, not proving correctness.
+Exit 1 means invalid/blocked state or advisories.
+Adapt riser loader/checks together; retain no-argument
+`build(brief_path=DEFAULT_BRIEF)`. Reconcile latest requirements/answers at
+start/resume; stop on stale context or competing writers.
 
 Doctor reports dependencies/runtime identity, not a geometry or browser pass.
 Installed creations retain a pointer to their host-selected session workspace;
@@ -45,6 +54,14 @@ checks supply the approved executable with `--browser` to `qualify`, or use the
 existing `CADKIT_BROWSER`. A build/preview is never validation or user approval.
 See [choices](PROJECT_GUIDE.md#unresolved-shape-choices) and
 [deliverables](PROJECT_GUIDE.md#immediate-deliverable-and-drawings).
+
+`deliverable.objects` maps IDs to exactly `role` and nonempty `source`;
+roles are `existing_reference`, `manufacture`, or `visual_reference`.
+Scope is not export filtering; separate reference geometry from
+production assemblies. Facts retain optional `range: [min,max]` containing
+`value`, `derivation`, and `source_event_ids`. Estimates/derived nominals are
+not measurements. Signed placements are valid; convert `deg`/`rad` separately
+from mm/in lengths.
 
 ## Assembly and independent checks
 

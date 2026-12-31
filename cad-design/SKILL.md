@@ -25,8 +25,8 @@ Refusals require inspection, not editing/removing the mutable drift contract.
 | Compact continuation | [Opt-in execution state](references/execution-state.md); `python -B -m cadkit status --compact` and `doctor --compact` are read-only; recording plans/results is explicit and never authorizes execution or Apply |
 | Environment/setup diagnosis | [Host capabilities](references/host-capabilities.md), then `python -m cadkit doctor --json`; no automatic install/repair |
 | Physical trial feedback | [Local empirical fit log](references/public-api.md#local-empirical-fit-observations); observations do not revise nominal geometry |
-| Initial model | [Operating model](references/operating-model.md) and [workflow safeguards](references/workflow-status.md#detailed-workflow-load-before-modeling-revision-or-publication), then exact `initial-model` lookup before modeling; its bounded output includes the generic workflow and physically available geometry-recipe help/limits |
-| Revision | Exact `revision`, `assembly` or `checks` lookup as needed; retain the operating/workflow safeguards |
+| Initial model | [Modeling contract v1](references/modeling-contract.md), [operating model](references/operating-model.md) and [workflow safeguards](references/workflow-status.md#detailed-workflow-load-before-modeling-revision-or-publication), then exact `initial-model` lookup before modeling; its bounded output includes the generic workflow and physically available geometry-recipe help/limits |
+| Revision | [Modeling contract v1](references/modeling-contract.md), then exact `revision`, `assembly` or `checks` lookup as needed; retain the operating/workflow safeguards |
 | Recovery | Exact `recovery` lookup; retain failed lineage and intact baseline |
 | Published correction/handoff/recovery | [Tracked revision workflow](references/workflow-status.md#build-show-revise), then [incremental handoff](references/regions-and-incremental.md) and [revision review](references/timing-and-review.md) |
 | Export validation/delivery | [Validation](references/validation-and-delivery.md), plus the workflow safeguards before publication |
@@ -63,6 +63,11 @@ implementation only when debugging an API failure.
 - Record dimension units/source/status; resolve directions against explicit axes,
   not the camera. Preserve fixed features, dependent geometry and decision IDs.
   This is Manifold3D mesh CAD, not exact STEP/B-rep or engineering certification.
+- Reconcile latest requirements/answered choices at start/resume; stop on stale
+  context or competing writers. Run `python -B -m cadkit brief --json` after
+  brief edits, before geometry; use `--static` for labeled source advisories.
+  Keep existing/reference objects separate from manufacture scope; user-mentioned
+  estimates/ranges/derived values are not measurements.
 - Prototype/fit-check is the default: expose uncertainty and bounded physical
   trials. Positive volume, rendering or no overlap do not prove safe function,
   clearance, manufacturability, approval or guaranteed first-print fit.
