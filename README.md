@@ -35,6 +35,11 @@ explicit print poses and checked 3MF companions bound to the current recorded
 design approval and source qualification. Assembly placements, STL/GLB outputs
 and existing evidence stay unchanged. Packaging does not establish fabrication
 readiness, alter geometry, nest parts or invoke a slicer.
+An explicit manufacturing-plan option can also include an unsliced Bambu-format
+project with adjustable box color regions and replaceable Generic PLA filament
+placeholders, without an existing Bambu project. Users must select actual
+printer/process/filament settings and re-slice; native Bambu acceptance remains
+unverified. Default standard 3MF delivery stays unchanged.
 
 Setup improvements add read-only environment/workflow diagnostics, Python 3.10
 combined-failure compatibility, a concise canonical skill router, clean release
