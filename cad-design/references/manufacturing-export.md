@@ -262,7 +262,7 @@ python .\scripts\bambu_regions.py --input .\original.3mf --output .\preserved.3m
 python .\scripts\bambu_regions.py --input .\original.3mf --output .\adjusted.3mf --plan .\regions.json
 ```
 
-Run from the toolkit's `cad-design` folder in an approved existing Python 3.11+
+Run from the toolkit's `cad-design` folder in an approved existing Python 3.10+
 environment. Python API: `edit_project(source, output, plan=None)`. This does not
 install packages, launch CAD/Bambu, access a network, mutate the source, rebuild
 geometry, or qualify any project. Plans with unknown fields, stale hashes,

@@ -1,9 +1,11 @@
 from copy import deepcopy
+import hashlib
 import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -258,6 +260,17 @@ class BambuRegionTests(unittest.TestCase):
 
     def test_creation_preserves_existing_modifiers_and_all_original_mesh_bytes(self):
         self.assert_created_regions(self.creation_plan())
+
+    def test_creation_and_followup_edit_work_without_python311_file_digest(self):
+        with patch.dict(hashlib.__dict__):
+            hashlib.__dict__.pop("file_digest", None)
+            plan = self.creation_plan()
+            # Exercise multi-chunk hashing for both original files and preserved ZIP members.
+            self.entries["Metadata/plate_1.gcode"] = b"preserved" * (256 * 1024)
+            self.save()
+            plan["source_sha256"] = digest(self.source)
+            self.assertEqual(plan["source_sha256"], hashlib.sha256(self.source.read_bytes()).hexdigest())
+            self.assert_created_regions(plan)
 
     def assert_created_regions(self, plan):
         original = self.source.read_bytes()

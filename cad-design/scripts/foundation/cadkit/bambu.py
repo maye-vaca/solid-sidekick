@@ -42,9 +42,16 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def stream_digest(stream):
+    result = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        result.update(chunk)
+    return result
+
+
 def digest(path):
     with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        return stream_digest(stream).hexdigest()
 
 
 def fields(value, required, optional=()):
@@ -318,12 +325,12 @@ def edit_project(source, output, *, plan=None):
                             checked.testzip() is None, "Edited package inventory or CRC changed")
                     for entry in entries:
                         with checked.open(entry.filename) as stream:
-                            actual = hashlib.file_digest(stream, "sha256").digest()
+                            actual = stream_digest(stream).digest()
                         if entry.filename in changed:
                             expected = hashlib.sha256(changed[entry.filename]).digest()
                         else:
                             with incoming.open(entry) as stream:
-                                expected = hashlib.file_digest(stream, "sha256").digest()
+                                expected = stream_digest(stream).digest()
                         require(actual == expected, f"Unexpected package change: {entry.filename}")
                     for name in additions:
                         require(checked.read(name) == changed[name], f"New region member changed: {name}")
