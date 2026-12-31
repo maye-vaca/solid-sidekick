@@ -24,7 +24,7 @@ def preflight_resources():
         for name in ("__init__.py", "assembly.py", "geometry.py", "viewer.py", "scene.py",
                      "embedded.py", "validation.py", "preview.py", "revision.py", "timing.py", "review.py",
                      "regions.py", "incremental.py", "drawing.py", "checkpoint.py", "construction.py",
-                     "manufacturing.py", "execution.py", "workspace.py",
+                     "manufacturing.py", "bambu.py", "execution.py", "workspace.py",
                      "review_server.py", "__main__.py", "brief.py", "status.py", "doctor.py", "errors.py", "fit.py")
     ] + [foundation / name for name in (
         "requirements.txt", "dependency-baselines.json",

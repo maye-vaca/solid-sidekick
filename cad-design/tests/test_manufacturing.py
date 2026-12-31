@@ -20,6 +20,7 @@ import new_project
 from cadkit.manufacturing import (
     CORE, check_package, checked_inputs, generate, verify, write_package,
 )
+from cadkit.bambu import MODEL as BAMBU_MODEL, PROJECT, SETTINGS, PRODUCTION, PROJECT_LIMITS
 from cadkit.revision import sha256
 
 
@@ -144,6 +145,7 @@ class ManufacturingTests(unittest.TestCase):
                             contract["instances"][0]["print_transform_mm"])
         self.assertIn("not fabrication approval", contract["limits"])
         self.assertIn("Synthetic test approval", contract["approval"]["source"])
+        self.assertEqual({path.name for path in output.iterdir()}, {"print.3mf", "delivery-state.json"})
 
     @unittest.skipUnless(importlib.util.find_spec("lxml") and importlib.util.find_spec("networkx"),
                          "Independent Trimesh 3MF reader needs optional lxml/networkx")
@@ -201,7 +203,8 @@ class ManufacturingTests(unittest.TestCase):
 
     def test_stale_geometry_validation_and_source_are_rejected(self):
         paths = (self.geometry / "parts" / "plate.stl", self.geometry / "validation.json",
-                 self.project / "checks.py", self.project / "cadkit" / "assembly.py")
+                 self.project / "checks.py", self.project / "cadkit" / "assembly.py",
+                 self.project / "cadkit" / "bambu.py")
         for path in paths:
             with self.subTest(path=path):
                 original = path.read_bytes()
@@ -230,6 +233,153 @@ class ManufacturingTests(unittest.TestCase):
             generate(self.project, self.plan_path, self.output)
         self.assertEqual(before, contents(self.project))
         self.assertFalse(self.output.exists())
+
+    def enable_bambu(self):
+        self.plan["bambu_project"] = {
+            "adjustable_color_regions": True, "source": "Synthetic user opt-in for test only",
+            "filament_colours": ["#FCE300", "#D6001C", "#001489"],
+            "instances": [{"id": "first", "filament": 1}, {"id": "second", "filament": 2}],
+            "regions": [
+                {"instance_id": "first", "name": "Blue band", "filament": 3,
+                 "size_mm": [10, 5, 4], "translation_mm": [5, 6, 7], "rotation_deg": [0, 0, 90]},
+                {"instance_id": "second", "name": "Yellow band", "filament": 1,
+                 "size_mm": [10, 5, 4], "translation_mm": [2, 3, 4], "rotation_deg": [0, 0, 0]},
+            ]}
+        self.save_plan()
+
+    def test_new_design_delivers_standalone_bambu_project_with_generic_slots_and_regions(self):
+        self.enable_bambu()
+        before = contents(self.project)
+        generate(self.project, self.plan_path, self.output)
+        verified = verify(self.project, self.plan_path, self.output)
+        self.assertEqual(verified["bambu_checks"], {
+            "physical_instances_checked": 2, "regions_checked": 2,
+            "filament_slots_checked": 3, "slicer_acceptance": "not_run"})
+        self.assertEqual(verified["bambu_limits"], PROJECT_LIMITS)
+        self.assertEqual(before, {name: data for name, data in contents(self.project).items()
+                                  if not name.startswith("delivery/")})
+        self.assertEqual({p.name for p in self.output.iterdir()},
+                         {"print.3mf", "bambu-project.3mf", "delivery-state.json"})
+        with zipfile.ZipFile(self.output / "print.3mf") as package:
+            original_model = ET.fromstring(package.read(BAMBU_MODEL))
+            original_contract = json.loads(package.read("Metadata/delivery.json"))
+        with zipfile.ZipFile(self.output / "bambu-project.3mf") as package:
+            model = ET.fromstring(package.read(BAMBU_MODEL))
+            physical = ET.fromstring(package.read("3D/Objects/cadkit_parts.model"))
+            config = ET.fromstring(package.read(SETTINGS))
+            project = json.loads(package.read(PROJECT))
+            provenance = json.loads(package.read("Metadata/bambu.json"))
+            self.assertEqual(json.loads(package.read("Metadata/delivery.json")), original_contract)
+            self.assertNotIn("Metadata/plate_1.gcode", package.namelist())
+            self.assertNotIn("Metadata/plate_1.png", package.namelist())
+        self.assertTrue(provenance["placeholder_filaments"])
+        self.assertEqual(provenance["generator"], "cadkit.manufacturing")
+        self.assertEqual(provenance["source_print_sha256"], sha256(self.output / "print.3mf"))
+        self.assertEqual(project["filament_settings_id"], ["Generic PLA"] * 3)
+        self.assertEqual(project["filament_type"], ["PLA"] * 3)
+        self.assertEqual(project["filament_colour"], ["#FCE300", "#D6001C", "#001489"])
+        self.assertNotIn("printer_settings_id", project)
+        self.assertNotIn("print_settings_id", project)
+        self.assertNotIn("nozzle_temperature", project)
+        ns = {"m": CORE}
+        self.assertEqual(ET.tostring(physical.find("m:resources", ns)),
+                         ET.tostring(original_model.find("m:resources", ns)))
+        parents = model.findall("m:resources/m:object", ns)
+        self.assertEqual(len(parents), 2)
+        self.assertEqual([obj.get("id") for obj in parents], ["2", "3"])
+        build = model.findall("m:build/m:item", ns)
+        originals = original_model.findall("m:build/m:item", ns)
+        self.assertEqual([item.get("transform") for item in build],
+                         [item.get("transform") for item in originals])
+        for index, parent in enumerate(parents):
+            components = parent.findall("m:components/m:component", ns)
+            self.assertEqual(len(components), 2)
+            self.assertEqual(components[0].get("objectid"), "1")
+            self.assertEqual(components[0].get("transform"), "1 0 0 0 1 0 0 0 1 0 0 0")
+            self.assertEqual(components[0].get(f"{{{PRODUCTION}}}path"),
+                             "/3D/Objects/cadkit_parts.model")
+            parts = config.findall(f"object[@id='{parent.get('id')}']/part")
+            self.assertEqual([p.get("subtype") for p in parts], ["normal_part", "modifier_part"])
+            self.assertEqual(parts[0].find("metadata[@key='extruder']").get("value"), str(index + 1))
+            region = self.plan["bambu_project"]["regions"][index]
+            self.assertEqual(parts[1].find("metadata[@key='extruder']").get("value"),
+                             str(region["filament"]))
+            self.assertEqual(parts[1].find("metadata[@key='name']").get("value"), region["name"])
+        transform = list(map(float, parents[0].findall("m:components/m:component", ns)[1].get(
+            "transform").split()))
+        np.testing.assert_allclose(transform, [0, 10, 0, -5, 0, 0, 0, 0, 4, 5, 6, 7], atol=1e-12)
+        self.assertEqual(verified["source_validation_status"], "geometry_passed_browser_not_run")
+
+    def test_standalone_project_with_no_regions_still_assigns_all_generic_slots(self):
+        self.enable_bambu()
+        self.plan["bambu_project"]["regions"] = []
+        self.save_plan()
+        generate(self.project, self.plan_path, self.output)
+        result = verify(self.project, self.plan_path, self.output)
+        self.assertEqual(result["bambu_checks"]["regions_checked"], 0)
+        with zipfile.ZipFile(self.output / "bambu-project.3mf") as package:
+            self.assertNotIn("3D/Objects/cadkit_regions_1.model", package.namelist())
+            config = ET.fromstring(package.read(SETTINGS))
+            self.assertEqual([p.get("subtype") for p in config.findall("object/part")],
+                             ["normal_part", "normal_part"])
+
+    def test_invalid_standalone_project_options_reject_without_publication(self):
+        self.enable_bambu()
+        original = deepcopy(self.plan)
+        mutations = (
+            lambda p: p.update(bambu_project=None),
+            lambda p: p["bambu_project"].update(adjustable_color_regions=False),
+            lambda p: p["bambu_project"].update(source=""),
+            lambda p: p["bambu_project"].update(filament_colours=[]),
+            lambda p: p["bambu_project"].update(filament_colours=["yellow"]),
+            lambda p: p["bambu_project"].update(printer_settings_id="invented printer"),
+            lambda p: p["bambu_project"]["instances"].pop(),
+            lambda p: p["bambu_project"]["instances"][0].update(id="unknown"),
+            lambda p: p["bambu_project"]["instances"][0].update(filament=True),
+            lambda p: p["bambu_project"]["instances"][0].update(filament=4),
+            lambda p: p["bambu_project"]["regions"][0].update(instance_id="unknown"),
+            lambda p: p["bambu_project"]["regions"][0].update(name="Inch plate"),
+            lambda p: p["bambu_project"]["regions"][0].update(size_mm=[0, 1, 1]),
+            lambda p: p["bambu_project"]["regions"][0].update(rotation_deg=[float("nan"), 0, 0]),
+        )
+        for mutation in mutations:
+            with self.subTest(mutation=mutation):
+                self.plan = deepcopy(original)
+                mutation(self.plan)
+                self.save_plan()
+                before = contents(self.project)
+                with self.assertRaises(ValueError):
+                    generate(self.project, self.plan_path, self.output)
+                self.assertEqual(before, contents(self.project))
+                self.assertFalse(self.output.exists())
+
+    def test_standalone_project_tampering_rejected_even_with_updated_hash_receipt(self):
+        self.enable_bambu()
+        generate(self.project, self.plan_path, self.output)
+        companion = self.output / "bambu-project.3mf"
+        rewrite_member(companion, PROJECT, lambda raw: raw.replace(b"Generic PLA", b"Unknown PLA"))
+        receipt = self.output / "delivery-state.json"
+        report = json.loads(receipt.read_bytes())
+        report["files_sha256"]["bambu-project.3mf"] = sha256(companion)
+        receipt.write_text(json.dumps(report), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Bambu companion changed"):
+            verify(self.project, self.plan_path, self.output)
+
+    def test_copied_project_cli_generates_and_verifies_standalone_companion(self):
+        self.enable_bambu()
+        self.assertEqual((self.project / "cadkit" / "bambu.py").read_bytes(),
+                         (ROOT / "scripts" / "foundation" / "cadkit" / "bambu.py").read_bytes())
+        environment = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        environment.pop("PYTHONPATH", None)
+        command = [sys.executable, "-B", "-m", "cadkit.manufacturing", "--plan", str(self.plan_path)]
+        for option in ("--output", "--verify"):
+            result = subprocess.run([*command, option, str(self.output)], cwd=self.project,
+                                    env=environment, capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("bambu_limits", json.loads(result.stdout))
+        with zipfile.ZipFile(self.output / "bambu-project.3mf") as package:
+            self.assertIn(PROJECT, package.namelist())
+            self.assertIn("3D/Objects/cadkit_regions_1.model", package.namelist())
 
     def test_disconnected_physical_pieces_fail_but_enclosed_cavities_are_retained(self):
         from cadkit.assembly import solid_mesh

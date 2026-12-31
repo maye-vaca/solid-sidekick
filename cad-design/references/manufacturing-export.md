@@ -7,7 +7,7 @@ physical part and one build item per physical instance. Repeated parts share
 geometry; finish regions are not additional parts. Part and instance IDs are
 retained as 3MF `partnumber` attributes and in embedded provenance.
 
-This is **mesh delivery, not fabrication approval**. It does not choose an
+This is **mesh delivery, not fabrication approval**. The default does not choose an
 orientation, lift a part onto a bed, pack/nest items, check bed clearance or
 intersections, generate supports, set materials/process parameters or invoke a
 slicer. It does not alter, repair, simplify or omit geometry. Finish metadata
@@ -145,11 +145,13 @@ features such as puffer-fish bumps are not automatically converted into many
 modifiers. Keep their existing coloring unless the user explicitly requests
 another supported approach.
 
-There are two different workflows:
+There are two different entry points, sharing the same modifier implementation:
 
-- `cadkit.manufacturing` remains the qualified physical-mesh exporter above.
-  It does **not** generate Bambu projects or translate visual finishes into
-  slicer filament assignments. Its source/approval/qualification gates are unchanged.
+- `cadkit.manufacturing` remains the qualified physical-mesh exporter above by
+  default. An explicit `bambu_project` option also emits an unsliced Bambu-format
+  project with generic filament placeholders and new regions, **without a
+  pre-existing Bambu project**. It does not infer assignments from visual finishes.
+  Its source/approval/qualification gates are unchanged.
 - `scripts/bambu_regions.py` is a separate, standard-library-only helper that
   **creates new box color modifiers and edits existing modifier instances in
   supported Bambu projects**. No existing modifier or cube mesh is required.
@@ -160,10 +162,11 @@ For new simple schemes, offer creation of a few explicitly specified box regions
 The helper adds their volume mesh, component transforms and filament metadata
 without splitting or recoloring physical mesh triangles. The base part keeps its
 existing filament; intersecting modifiers define the additional colors.
-Input must already be a supported Bambu project with physical component parts
-and the desired filament slots. For a standard CAD export, first import it into
-Bambu Studio and save a project with those slots; this helper does not invent
-printer/material profiles or turn arbitrary mesh exports into Bambu projects.
+For `scripts/bambu_regions.py`, input must already be a supported Bambu project
+with physical component parts and the desired filament slots. For a new tracked
+CAD design, use the manufacturing companion option below instead; no existing
+Bambu project is needed. Neither path invents compatible printer/material
+profiles or converts arbitrary unqualified mesh exports.
 Do not infer color boundaries or generate one volume per detailed feature.
 Open the result **as a
 project**, not as isolated meshes, to retain editable modifiers/settings.
@@ -283,3 +286,84 @@ reopen as a project, inspect region placement/assignments and re-slice before
 printing. An interrupted final copy can leave a partial destination; do not use
 it as a verified result. These outputs are local-only: back up the original
 projects and edited copies outside the computer before wiping it.
+
+### New designs: include a Bambu project companion
+
+Add this optional field to the sourced manufacturing plan above:
+
+```json
+{
+  "bambu_project": {
+    "adjustable_color_regions": true,
+    "source": "<actual user choice to include a generic-filament Bambu companion>",
+    "filament_colours": ["#FCE300", "#D6001C", "#001489"],
+    "instances": [
+      {"id": "first", "filament": 1},
+      {"id": "second", "filament": 2}
+    ],
+    "regions": [
+      {
+        "instance_id": "first",
+        "name": "Blue band",
+        "size_mm": [10, 5, 4],
+        "translation_mm": [5, 6, 7],
+        "rotation_deg": [0, 0, 90],
+        "filament": 3
+      }
+    ]
+  }
+}
+```
+
+This is an addition, not a replacement for the required plan identity, manifest
+hash and explicit print poses. Replace the example IDs and dimensions with
+actual design decisions. Every physical instance needs exactly one filament
+assignment. `filament_colours` supplies a nonempty list of `#RRGGBB` slots;
+assignments are one-based indices. `regions` may be empty for an initial project
+with just per-part colors. New boxes use the same size/center/Euler convention
+above, but target a physical `instance_id`, not a manually chosen Bambu object ID.
+Parent IDs, physical component links, production UUIDs and modifier resources
+are generated; repeated physical instances retain shared local geometry and
+their explicit print poses. No mesh splitting, painting inference, automatic
+boundary discovery or one-modifier-per-feature generation occurs.
+
+Use the same `cadkit.manufacturing` generate/verify commands. The optional output
+adds **`bambu-project.3mf`** alongside the unchanged standard-format `print.3mf`
+and `delivery-state.json`. The companion embeds physical meshes, object/part
+settings, editable modifiers, slot assignments, and the original source contract.
+Its receipt checks and file hash are verified with the standard delivery.
+Without this field, the existing two-file delivery and behavior are unchanged.
+The toolkit and new project's qualified runtime include the shared `cadkit.bambu`
+module; older runtimes require explicit migration and renewed qualification,
+not reuse of old approval/evidence to qualify changed code.
+
+Each slot is labeled **Generic PLA** with type `PLA`, vendor `Generic` and the
+requested display color. These are **replaceable placeholders**, not declarations
+that the actual material is PLA or that a compatible installed preset exists.
+No material temperatures, diameter, printer, nozzle, bed, print/process preset,
+supports, thumbnails or G-code are fabricated or bundled. On opening the file
+as a project, select the actual printer/nozzle and print profile, replace each
+generic slot with the real filament profile, inspect placement/modifier overlap,
+and slice. Bambu may ask to resolve missing presets or use current settings;
+do not treat its selected defaults as qualified settings.
+
+The format targets the native Bambu 2.9 project structures observed in the
+reference project and checked against
+[`bbs_3mf.cpp`](https://github.com/bambulab/BambuStudio/blob/master/src/libslic3r/Format/bbs_3mf.cpp)
+(`_handle_end_metadata`, `_extract_project_config_from_archive`) and
+[`Config.cpp`](https://github.com/bambulab/BambuStudio/blob/master/src/libslic3r/Config.cpp)
+(`load_from_json`). Native import gates project-config loading on the
+`BambuStudio-` application marker. The companion uses
+`BambuStudio-02.09.02.65` as a **format compatibility marker**, and separately
+records `cadkit.manufacturing` as its actual generator in model metadata and
+`Metadata/bambu.json`; it was not generated or approved by Bambu Studio.
+
+Generation first runs the unchanged qualified-source and serialized physical
+mesh checks, then stages the companion. Verification checks the exact companion
+member set/content, copied local physical mesh XML, instance poses, modifier
+geometry/links, generic slots, and embedded contract against the checked standard
+package. A rehashed but changed companion fails. Unknown settings, missing
+opt-in/source, missing/duplicate instance mappings, invalid slots, duplicate
+region names, nonpositive sizes and nonfinite transforms fail before publication.
+These are serialized consistency checks; **actual Bambu load/slice acceptance
+has not been run**, and no printer compatibility or printing readiness is claimed.

@@ -13,6 +13,7 @@ import numpy as np
 import trimesh
 
 from .assembly import Placement, stage_directory
+from .bambu import PROJECT_LIMITS, check_companion, validate_companion, write_companion
 from .drawing import fields
 from .incremental import qualified_baseline, source_binding, writer
 from .revision import make_snapshot, sha256, text
@@ -33,7 +34,8 @@ LIMITS = ("Mesh delivery only, not fabrication approval. Print poses are explici
 
 
 def validate_plan(plan, identity, manifest_hash, instance_ids):
-    fields(plan, ("schema_version", "revision", "source_manifest_sha256", "units", "instances"))
+    fields(plan, ("schema_version", "revision", "source_manifest_sha256", "units", "instances"),
+           ("bambu_project",))
     require(type(plan["schema_version"]) is int and plan["schema_version"] == 1,
             "Unsupported manufacturing plan version")
     require(plan["revision"] == identity and plan["source_manifest_sha256"] == manifest_hash,
@@ -59,6 +61,8 @@ def validate_plan(plan, identity, manifest_hash, instance_ids):
             require(finite, message)
         poses[name] = Placement(tuple(item["translation_mm"]), tuple(item["rotation_deg"])).matrix()
     require(set(poses) == set(instance_ids), "Print poses must cover every physical instance exactly once")
+    if "bambu_project" in plan:
+        validate_companion(plan["bambu_project"], instance_ids)
     return poses
 
 
@@ -246,10 +250,17 @@ def generate(project, plan_path, output, *, geometry=None):
             package = stage / "print.3mf"
             write_package(package, contract, meshes)
             checks = check_package(package, contract, meshes)
+            files = {"print.3mf": sha256(package)}
+            companion_checks = {}
+            if "bambu_project" in contract["plan"]:
+                companion = stage / "bambu-project.3mf"
+                write_companion(companion, contract, package)
+                companion_checks["bambu_checks"] = check_companion(companion, contract, package)
+                files["bambu-project.3mf"] = sha256(companion)
             current, _ = checked_inputs(project, geometry, plan_path.read_bytes())
             require(current == contract, "Manufacturing source changed during publication")
             report = {"schema_version": 1, "contract": contract, "checks": checks,
-                      "files_sha256": {"print.3mf": sha256(package)}}
+                      "files_sha256": files, **companion_checks}
             (stage / "delivery-state.json").write_text(json.dumps(report, indent=2, allow_nan=False),
                                                        encoding="utf-8")
             output.mkdir()
@@ -266,16 +277,29 @@ def verify(project, plan_path, output, *, geometry=None):
         report = json.loads((output / "delivery-state.json").read_bytes())
         require(report.get("schema_version") == 1 and report.get("contract") == contract,
                 "Manufacturing delivery receipt is stale")
-        require({p.name for p in output.iterdir()} == {"print.3mf", "delivery-state.json"} and
+        files = {"print.3mf": sha256(output / "print.3mf")}
+        if "bambu_project" in contract["plan"]:
+            files["bambu-project.3mf"] = sha256(output / "bambu-project.3mf")
+        require({p.name for p in output.iterdir()} == set(files) | {"delivery-state.json"} and
                 all(p.is_file() for p in output.iterdir()) and
-                report.get("files_sha256") == {"print.3mf": sha256(output / "print.3mf")},
+                report.get("files_sha256") == files,
                 "Manufacturing deliverables changed, missing or unlisted")
         checks = check_package(output / "print.3mf", contract, meshes)
         require(report.get("checks") == checks, "Manufacturing package checks changed")
+        companion_checks = {}
+        if "bambu_project" in contract["plan"]:
+            companion_checks = {"bambu_checks": check_companion(
+                output / "bambu-project.3mf", contract, output / "print.3mf"),
+                "bambu_limits": PROJECT_LIMITS}
+            require(report.get("bambu_checks") == companion_checks["bambu_checks"],
+                    "Bambu companion checks changed")
+        else:
+            require("bambu_checks" not in report, "Unexpected Bambu companion checks")
         current, _ = checked_inputs(project, geometry, plan_path.read_bytes())
         require(current == contract, "Manufacturing source changed during verification")
     return {"status": "verified_mesh_delivery", "revision": contract["revision"],
-            "checks": checks, "source_validation_status": contract["source_validation_status"], "limits": LIMITS}
+            "checks": checks, "source_validation_status": contract["source_validation_status"],
+            "limits": LIMITS, **companion_checks}
 
 
 def main():
@@ -294,6 +318,8 @@ def main():
             result = {"status": "published_mesh_delivery",
                       "output": str(generate(args.project, args.plan, args.output, geometry=args.geometry)),
                       "limits": LIMITS}
+            if "bambu_project" in json.loads(args.plan.read_bytes()):
+                result["bambu_limits"] = PROJECT_LIMITS
         print(json.dumps(result))
     except (OSError, ValueError, KeyError, ImportError, ET.ParseError, zipfile.BadZipFile) as error:
         parser.error(str(error))
