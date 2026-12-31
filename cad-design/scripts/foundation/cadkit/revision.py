@@ -41,7 +41,12 @@ REVISION_SCHEMA = {
         "type": "object", "required": ["value", "unit", "status", "source"],
         "properties": {"value": {"type": "number"}, "unit": {"type": "string", "minLength": 1},
                        "status": {"enum": list(STATUSES)},
-                       "source": {"type": "string", "minLength": 1}}}},
+                       "source": {"type": "string", "minLength": 1},
+                       "range": {"type": "array", "minItems": 2, "maxItems": 2,
+                                 "items": {"type": "number"}},
+                       "derivation": {"type": "string", "minLength": 1},
+                       "source_event_ids": {"type": "array", "uniqueItems": True,
+                                            "items": {"type": "string", "minLength": 1}}}}},
 }
 REVISION_SCHEMA["required"] = list(REVISION_SCHEMA["properties"])
 REVISION_SCHEMA["properties"]["superseded_decisions"] = {
@@ -92,6 +97,16 @@ def fact(value, label):
     text(value["source"], f"{label}.source")
     if value["status"] not in STATUSES:
         raise ValueError(f"{label}.status must be one of {STATUSES}")
+    if "range" in value:
+        bounds = value["range"]
+        if (not isinstance(bounds, list) or len(bounds) != 2
+                or any(type(item) not in (int, float) or not math.isfinite(item) for item in bounds)
+                or not bounds[0] <= value["value"] <= bounds[1]):
+            raise ValueError(f"{label}.range must be finite [minimum, maximum] containing value")
+    if "derivation" in value:
+        text(value["derivation"], f"{label}.derivation")
+    if "source_event_ids" in value:
+        strings(value["source_event_ids"], f"{label}.source_event_ids")
 
 
 def validate_decisions(decisions):
@@ -115,8 +130,9 @@ def validate_decisions(decisions):
 
 
 def validate_deliverable(deliverable):
-    if not isinstance(deliverable, dict) or set(deliverable) != {
-            "status", "target", "outputs", "sequence", "source"}:
+    required = {"status", "target", "outputs", "sequence", "source"}
+    if (not isinstance(deliverable, dict) or not required <= deliverable.keys()
+            or not deliverable.keys() <= required | {"objects"}):
         raise ValueError("Deliverable requires status, target, outputs, sequence and source")
     if deliverable["status"] not in ("awaiting_choice", "selected", "delegated"):
         raise ValueError("Unsupported deliverable status")
@@ -130,6 +146,17 @@ def validate_deliverable(deliverable):
         text(deliverable["target"], "Immediate deliverable target")
         if not deliverable["outputs"] or not deliverable["sequence"]:
             raise ValueError("Selected deliverable requires outputs and work sequence")
+    if "objects" in deliverable:
+        objects = deliverable["objects"]
+        if not isinstance(objects, dict):
+            raise ValueError("Deliverable objects must be an object")
+        for name, entry in objects.items():
+            identifier(name, "Deliverable object id")
+            if not isinstance(entry, dict) or set(entry) != {"role", "source"}:
+                raise ValueError(f"Deliverable object {name} requires role and source")
+            if entry["role"] not in ("existing_reference", "manufacture", "visual_reference"):
+                raise ValueError(f"Deliverable object {name} has an unsupported role")
+            text(entry["source"], f"Deliverable object {name}.source")
 
 
 def require_modeling_ready(brief):
@@ -148,6 +175,9 @@ def validate_brief(brief):
     """Validate opt-in revision metadata; legacy briefs explicitly remain untracked."""
     if not isinstance(brief, dict):
         raise ValueError("Brief must be an object")
+    if "schema_version" in brief and (
+            type(brief["schema_version"]) is not int or brief["schema_version"] != 1):
+        raise ValueError("Brief schema_version must be integer 1")
     validate_decisions(brief.get("decisions", {}))
     if "deliverable" in brief:
         validate_deliverable(brief["deliverable"])
