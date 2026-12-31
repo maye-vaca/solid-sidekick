@@ -22,6 +22,11 @@ revision block. Each requires finite numeric `value`, nonempty `unit`/`source`,
 and `measured`, `confirmed`, `assumed` or `estimated` status. Geometry builders
 still impose their own positive-size, unit-conversion and fit constraints.
 The brief retains intent, stage, coordinates and any project-specific metadata.
+Optional fact metadata includes a finite `range: [minimum, maximum]` containing
+the nominal value, nonempty `derivation`, and unique nonempty `source_event_ids`.
+These preserve estimates/derivation, not proof of measurement or host identity.
+Signed placements and angle values remain valid; builders distinguish length
+and angle units. See [modeling contract v1](modeling-contract.md).
 
 ## API
 
@@ -41,6 +46,9 @@ Optional `deliverable` records immediate target, outputs, work sequence and
 selection/delegation source. An awaiting contract blocks modeling; the active
 review displays it. Topology/final brief updates accept this field and
 `preserve=["deliverable"]` protects it. See [the exact contract](drawing-production.md).
+Its optional `objects` map records IDs with exactly `role` and nonempty `source`;
+roles are `existing_reference`, `manufacture`, or `visual_reference`.
+Scope is hashed/revised with the deliverable, not an automatic export filter.
 Changed same-ID decisions automatically archive their previous record.
 For differently named replacements, include
 `"retire_decisions":{"old_id":{"replaced_by":"new_id","source":"User's explicit replacement choice"}}`
