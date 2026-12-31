@@ -401,7 +401,7 @@ input[type=file]{display:block;width:100%;max-width:100%;padding:8px 0}
 .update-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .badge{font-size:12px;color:var(--muted);background:var(--surface);border:1px solid var(--border);
 border-radius:99px;padding:4px 10px}
-#message{color:var(--notice);white-space:pre-wrap}#message:empty{margin:0}
+#message{color:var(--notice);white-space:pre-wrap}#message:empty,#storage-status:empty{margin:0}
 .views{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:12px 16px}
 .views.comparing{grid-template-columns:repeat(2,minmax(0,1fr))}
 .views section{min-width:0}iframe{display:block;width:100%;height:max(620px,calc(100dvh - 190px));
@@ -441,6 +441,7 @@ Load a newer review-state.json, then choose Apply. Loading alone does not change
 <div class="update-actions"><label>Load newer review
 <input id="load" type="file" accept=".json"></label>
 <button id="apply" disabled>Apply newer revision</button></div></details>
+<p id="storage-status" role="status"></p>
 <p id="message" role="status"></p></header>
 <main id="model-views" class="views" tabindex="-1"><section aria-labelledby="current-label"><h2 id="current-label">Current model</h2>
 <iframe id="current" name="current" sandbox="allow-scripts" title="Current revision"></iframe></section>
@@ -455,6 +456,7 @@ const el=id=>document.getElementById(id),frames=["current","previous"];
 let active=null,pending=null,view=null,interacting=new Set(),blocked=false,lastSeen=null,comparing=false;
 const meshDifference={enabled:false,result:null};
 const key="cad-review-ui:"+location.href.split("#")[0];
+let uiStorage=null;
 function notice(s){el("message").textContent=s;}
 const safeJSON=x=>JSON.stringify(x).replaceAll("<","\\u003c").replaceAll(">","\\u003e").replaceAll("&","\\u0026");
 async function decode(packet){
@@ -495,10 +497,25 @@ async function decode(packet){
  high.some((x,a)=>x!==data.frame.bounds_mm[1][a])||Math.max(...high.map((x,a)=>x-low[a]))!==data.frame.scale_mm)throw Error("Comparison frame does not match review geometry");
  return data;
 }
+function disableUIStorage(error,operation){
+ uiStorage=null;
+ const expected=["SecurityError","QuotaExceededError"].includes(error.name);
+ el("storage-status").textContent=(expected?"UI state storage is unavailable":
+ "UI state storage "+operation+" failed: "+error.message)+
+ ". Controls still work for this open page; UI preferences and last-shown revision protection cannot survive reload.";
+}
+function restoreUI(){
+ let raw;
+ try{uiStorage=window.sessionStorage;raw=uiStorage.getItem(key);}
+ catch(error){disableUIStorage(error,"read");return null;}
+ try{return JSON.parse(raw);}
+ catch(error){el("storage-status").textContent="Saved UI state is invalid: "+error.message;return null;}
+}
 function persist(){
- try{sessionStorage.setItem(key,JSON.stringify({view,identity:active.current.snapshot.identity,
+ if(!uiStorage)return;
+ try{uiStorage.setItem(key,JSON.stringify({view,identity:active.current.snapshot.identity,
  ancestors:active.current.snapshot.brief.revision.ancestors,comparing}));}
- catch(e){notice("UI state could not be saved: "+e.message);}
+ catch(error){disableUIStorage(error,"save");}
 }
 function send(id){if(view&&active[id])el(id).contentWindow.postMessage({
  kind:"cad-review-apply",revision:active[id].snapshot.identity.brief_sha256,state:view},"*");}
@@ -710,7 +727,7 @@ for(const id of ["front","top","side","iso"])el(id).onclick=()=>resetCamera(id);
 (async()=>{
  try{
  const data=await decode(JSON.parse(el("review-data").textContent));active=data;
- let saved=null;try{saved=JSON.parse(sessionStorage.getItem(key));}catch(e){notice("Saved UI state unavailable: "+e.message);}
+ const saved=restoreUI();
  if(saved){
  lastSeen=saved.identity;
  view=saved.view;

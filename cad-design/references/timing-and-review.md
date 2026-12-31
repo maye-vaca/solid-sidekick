@@ -207,9 +207,15 @@ In the same panel use **Load newer review** with the newer `review-state.json`.
 The packet and brief hashes are checked before staging an update. **Apply newer
 revision** preserves world-space camera and matching visibility; it defers while
 a pointer interaction is active. New component IDs default visible. Browser
-session storage retains UI preferences, never old geometry. Reloading a file
-older than the revision already shown in that panel blocks rendering instead
-of silently restoring old geometry. Storage failures are surfaced.
+session storage, when available, retains UI preferences, never old geometry.
+Reloading a file older than the revision already shown in that panel blocks
+rendering instead of silently restoring old geometry when that last-shown
+identity was saved. Sandboxed hosts may deny session storage. A separate status
+notice then explains that controls still work in memory for the open page,
+but preferences and last-shown revision protection cannot survive reload.
+Persistence stops after a storage failure instead of retrying on each camera
+change or replacing revision/update messages. Invalid saved JSON and unexpected
+storage errors are reported separately from denied/unavailable storage.
 The last-shown identity remains the recovery floor: after showing C and
 reloading embedded A, intermediate B cannot unblock the page. A checked packet
 for exactly C can recover the display, or a descendant can advance it. The
